@@ -220,7 +220,8 @@ describe('no .git, under v17 and v27', () => {
     expect(a2.notes ?? '', label).toContain('no_git_history');
     expect(a2.notes ?? '', label).toContain('read no commit history');
     expect(JSON.stringify(report), label).not.toContain(ALL_HISTORY_CLAIM);
-    expect(renderWitanBadgeEndpoint(report).message).toBe('unrated: no git history');
+    expect(renderWitanBadgeEndpoint(report).message).toBe('unrated: limited evidence');
+    expect(report.scanLimitations?.join('\n')).toContain('bounded directory walk with different exclusion semantics');
   });
 
   it('an HTTP or remote-MCP upload is a snapshot with no history: Unrated: no git history', async () => {

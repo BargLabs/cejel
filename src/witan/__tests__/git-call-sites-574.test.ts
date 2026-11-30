@@ -47,7 +47,7 @@ const RECORD: Readonly<Record<string, GitCallSite>> = {
   'src/witan/repo-signals.ts#a2HistoryIncompleteness#1': {
     command: 'git rev-parse --git-dir',
     onFailure:
-      'Runs only when a history read reported no repository and a .git entry is visible. Any failure reads as an unopenable repository: A2 abstains under v27 (and wherever the report withholds its verdict for the history) and discloses otherwise (#560). A timeout here is named as an unopenable repository, not as a timeout.',
+      'Runs only when a history read reported no repository and a .git entry is visible. `not_a_repo` establishes an unopenable repository. A timeout, output limit or other failure is recorded as a failed history read, names the repository-openness check, and makes A2 abstain under v27 (and wherever the report withholds its verdict for the history).',
     class: 'abstains',
   },
   'src/witan/repo-signals.ts#readAuditFreshnessCommitterYear#1': {
@@ -64,7 +64,7 @@ const RECORD: Readonly<Record<string, GitCallSite>> = {
   'src/witan/repo-signals.ts#readGitTrackedFileOutput#2': {
     command: 'git ls-files --cached',
     onFailure:
-      'collectRepoFileInventory: other failure states "Tracked-file inventory was unavailable because <gitFailureDetail>" and walks the directory; expected absence walks the directory unstated (a directory git calls no repository has no tracked files; git missing is #568\'s, which A2 states). listRepoInventory: other failure stops the scan. listGitTrackedFiles (monorepo root): other failure states "monorepo shared-file inventory".',
+      'collectRepoFileInventory: every failure states that tracked-file inventory was unavailable and that Cejel used a bounded directory walk with different exclusion semantics. listRepoInventory: other failure stops the scan. listGitTrackedFiles (monorepo root): other failure states "monorepo shared-file inventory".',
     class: 'stated',
   },
   'src/witan/repo-signals.ts#resolveMonorepoContext#1': {
@@ -89,7 +89,7 @@ const RECORD: Readonly<Record<string, GitCallSite>> = {
     class: 'stated',
   },
   'src/witan/repo-signals.ts#readCredentialHistoryEntries#2': {
-    command: 'git diff-tree --stdin --root --name-only -r --diff-filter=AM -z',
+    command: 'git diff-tree --stdin --root --name-only -r --diff-filter=AMT -z',
     onFailure: 'Own limit: batched re-read; other failure: declareHistoryFailure; expected absence: recorder notes it.',
     class: 'stated',
   },
@@ -99,7 +99,7 @@ const RECORD: Readonly<Record<string, GitCallSite>> = {
     class: 'stated',
   },
   'src/witan/repo-signals.ts#readHistoryCommitsForPath#1': {
-    command: 'git log HEAD --diff-filter=AM --format=%H -- :(literal)<path>',
+    command: 'git log HEAD --diff-filter=AMT --format=%H -- :(literal)<path>',
     onFailure: 'Other failure: declareHistoryFailure; expected absence: recorder notes it.',
     class: 'stated',
   },
@@ -124,7 +124,7 @@ const RECORD: Readonly<Record<string, GitCallSite>> = {
     class: 'stated',
   },
   'src/witan/repo-signals.ts#hasEnvPathInGitHistory#1': {
-    command: 'git log HEAD --diff-filter=AM --name-only -z',
+    command: 'git log HEAD --diff-filter=AMT --name-only -z',
     onFailure: 'Own limit: batched re-read; other failure: declareHistoryFailure; expected absence: recorder notes it.',
     class: 'stated',
   },

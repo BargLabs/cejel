@@ -10,6 +10,13 @@ From report format 1.7, every ingested document is recorded in `report.json` und
 `inputBinding`, with what its own format says about its subject and producer and whether that
 subject is the revision the certificate is about.
 
+Before an ingest record is returned, Cejel runs the shared fail-closed text redactor over producer
+names and versions, signal sources, and each finding's rule ID, message, and location. A field that
+matches a credential pattern is replaced in full with `[redacted: secret]`; a field with an
+unclassified credential-shaped token is replaced with `[redacted: unclassified]`. Control
+characters are removed before redaction, and redaction runs before the schema length cap. The
+offline package carries a pinned copy of the shared redactor and its query-parameter scanner.
+
 This page is the specification. The conformance suite at the end is checked mechanically by
 `src/witan/__tests__/input-binding-conformance.test.ts`, which reads the table on this page.
 

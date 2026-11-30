@@ -1,0 +1,26 @@
+[
+  {
+    "statement": "For repository-derived findings, redact attacker-controlled free text with the shared redactor before truncation or persistence. Test every persisted text field, including query-string credentials and control characters. Also exercise Git type changes and timeout/fallback paths: missing history must stay an explicit limitation, never turn into a positive assertion.",
+    "scope": [
+      "repo:BargLabs/cejel",
+      "dev-task"
+    ],
+    "tags": [
+      "redaction",
+      "git-history",
+      "partial-evidence",
+      "regression-tests"
+    ],
+    "anchors": [],
+    "lastSeenAt": "2026-11-29T00:00:00.000Z",
+    "stagingVersion": 2,
+    "movesWhen": {
+      "kind": "awaiting-fix",
+      "reason": "Cejel issue #545 needs a shared-redactor regression test proving credentials are removed from all ingested free-text fields before truncation.",
+      "tracks": {
+        "repository": "BargLabs/cejel",
+        "number": 545
+      }
+    }
+  }
+]

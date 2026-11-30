@@ -172,7 +172,11 @@ describe('tracked-file inventory fallback', () => {
 
       const { report } = runCejelScan({ repoPath });
 
-      expect(report.scanLimitations).toBeUndefined();
+      expect(report.scanLimitations).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining('Cejel used a bounded directory walk with different exclusion semantics'),
+        ]),
+      );
       expect(report.criteria.length).toBeGreaterThan(0);
       // Operator ruling of 2 Nov: Cejel read no history here, so under every rubric the report
       // gives no composite and no verdict (a history abstention), while each criterion is still read

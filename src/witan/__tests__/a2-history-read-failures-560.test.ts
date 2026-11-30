@@ -35,7 +35,7 @@ vi.mock('../git-exec.js', async (importOriginal) => {
 
 const V17 = WITAN_RUBRIC_VERSION_V17;
 const V27 = WITAN_RUBRIC_VERSION_V27;
-const isEnvPathRead = (argv: readonly string[]) => argv[0] === 'log' && argv.includes('--diff-filter=AM');
+const isEnvPathRead = (argv: readonly string[]) => argv[0] === 'log' && argv.includes('--diff-filter=AMT');
 const isBlobRead = (argv: readonly string[]) => argv[0] === 'show';
 
 const repos = { none: '', issue: '', namedSecret: '' };

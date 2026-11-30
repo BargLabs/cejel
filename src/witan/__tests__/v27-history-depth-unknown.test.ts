@@ -174,7 +174,8 @@ describe('v27 when git cannot report the history depth', () => {
     symlinkSync(join(copy, 'gone', '.git'), join(copy, '.git'));
     const report = scanRepository(copy, V27);
     expect(buildWitanCliSummary(report).verdict).toBe('Unrated: history depth unknown');
-    expect(renderWitanBadgeEndpoint(report).message).toBe('unrated: history depth unknown');
+    expect(renderWitanBadgeEndpoint(report).message).toBe('unrated: limited evidence');
+    expect(report.scanLimitations?.join('\n')).toContain('bounded directory walk with different exclusion semantics');
   });
 });
 

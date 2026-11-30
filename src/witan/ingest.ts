@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import type { WitanIngestProvenance, WitanInputSignal } from './schemas.js';
 
 import { sanitizePresentationLine } from '../presentation-safety.js';
+import { redactText } from '../shared/redactor.js';
 
 import { clampFinding } from './finding-limits.js';
 import { normalizeIngestLocation } from './ingest-location.js';
@@ -83,13 +84,21 @@ export interface ParseIngestFileOptions {
 
 const MAX_INGEST_SOURCE_LENGTH = 120;
 
+function sanitizeIngestText(value: string, maxLength: number): string {
+  const visibleText = sanitizePresentationLine(value, {
+    fallback: 'unknown',
+    maxLength: Number.MAX_SAFE_INTEGER,
+  });
+  return sanitizePresentationLine(redactText(visibleText, Number.MAX_SAFE_INTEGER), {
+    fallback: 'unknown',
+    maxLength,
+  });
+}
+
 // Scanner names are untrusted presentation input. Strip Unicode control/format characters and
 // cap the complete source identifier before it reaches report JSON or any certificate renderer.
 export function sanitizeIngestSource(source: string): string {
-  return sanitizePresentationLine(source, {
-    fallback: 'unknown',
-    maxLength: MAX_INGEST_SOURCE_LENGTH,
-  });
+  return sanitizeIngestText(source, MAX_INGEST_SOURCE_LENGTH);
 }
 
 export function parseIngestFile(
@@ -162,7 +171,7 @@ export function readIngestDocument(
   const mappedCount = signals.reduce((sum, signal) => sum + signal.findings.length, 0);
   if (rawCount > 0 && mappedCount === 0) {
     process.stderr.write(
-      `Cejel: ${rawCount} findings from ${rawToolName(raw)} (${filePath}), 0 mapped to trust criteria\n`,
+      `Cejel: ${rawCount} findings from ${sanitizeIngestSource(rawToolName(raw))} (${filePath}), 0 mapped to trust criteria\n`,
     );
   }
 
@@ -175,7 +184,17 @@ export function readIngestDocument(
       ...signal,
       source: sanitizeIngestSource(signal.source),
       provenance: options.provenance ?? 'operator_supplied',
-      findings: signal.findings.map((finding) => clampFinding(relocate(finding, options.repoRoot))),
+      findings: signal.findings.map((finding) => {
+        const relocated = relocate(finding, options.repoRoot);
+        return clampFinding({
+          ...relocated,
+          ruleId: sanitizeIngestText(finding.ruleId, 200),
+          message: sanitizeIngestText(finding.message, 500),
+          ...(relocated.location !== undefined
+            ? { location: sanitizeIngestText(relocated.location, 700) }
+            : {}),
+        });
+      }),
     })),
     sha256,
     format,

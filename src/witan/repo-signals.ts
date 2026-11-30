@@ -7254,17 +7254,27 @@ function a2HistoryIncompleteness(
     reads.noteFailure(historyDepth.failure);
   }
   const shallow = isShallowHistoryDepth(historyDepth);
-  const limitHits = [...reads.limitHits].sort();
   const controlCharacterSkip = reads.controlCharacterCandidate;
   // Checked only when git was found absent, so an ordinary scan does no extra filesystem work.
-  const gitUnavailable = reads.gitAbsent && hasVisibleGitMetadata(repoPath);
+  let gitUnavailable = reads.gitAbsent && hasVisibleGitMetadata(repoPath);
   // Checked only when git reported no repository: a visible `.git` entry that git cannot open as a
   // repository. `rev-parse --git-dir` succeeds for a repository whose branch has no commits yet.
-  const repositoryUnopenable =
-    !gitUnavailable &&
-    reads.notARepository &&
-    hasVisibleGitMetadata(repoPath) &&
-    !execGit(['rev-parse', '--git-dir'], { cwd: repoPath }).ok;
+  // A not-a-repository answer establishes an unopenable checkout; a timeout or other failure is
+  // recorded as a failed read so it cannot be mislabeled as that expected condition.
+  let repositoryUnopenable = false;
+  if (!gitUnavailable && reads.notARepository && hasVisibleGitMetadata(repoPath)) {
+    const gitDir = execGit(['rev-parse', '--git-dir'], { cwd: repoPath });
+    if (!gitDir.ok) {
+      if (gitDir.reason === 'not_a_repo') {
+        repositoryUnopenable = true;
+      } else if (gitDir.reason === 'git_absent') {
+        gitUnavailable = true;
+      } else {
+        declareHistoryFailure(reads, gitDir.reason, 'repository openness check');
+      }
+    }
+  }
+  const limitHits = [...reads.limitHits].sort();
   return shallow ||
     limitHits.length > 0 ||
     reads.otherFailure ||
@@ -16072,10 +16082,16 @@ function collectRepoFileInventory(repoPath: string): RepoFileInventory {
 
   const fallbackFiles = directoryInventory(repoPath);
   if (isExpectedGitAbsence(tracked)) {
+    const reason =
+      tracked.reason === 'git_absent'
+        ? 'Git is not installed'
+        : 'the target is not a usable Git work tree';
     return {
       repoFiles: fallbackFiles,
       inventoryFiles: fallbackFiles,
-      scanLimitations: [],
+      scanLimitations: [
+        `Tracked-file inventory was unavailable because ${reason}. Cejel used a bounded directory walk with different exclusion semantics; re-scan with a usable Git work tree to compare the certificate.`,
+      ],
     };
   }
 
@@ -29649,7 +29665,7 @@ const HISTORY_TREE_ENUMERATION_ARGV = [
   '--root',
   '--name-only',
   '-r',
-  '--diff-filter=AM',
+  '--diff-filter=AMT',
   '-z',
   '--pretty=format:commit:%H%x00',
 ] as const;
@@ -29831,7 +29847,7 @@ function readHistoryCommitsForPath(
   const historyResult = execGit(
     // A literal pathspec: a deleted file named, say, `:(exclude)secrets` must name that file, not
     // every other path (#560 review, F7).
-    ['log', '--no-show-signature', 'HEAD', '--diff-filter=AM', '--format=%H', '--', `:(literal)${path}`],
+    ['log', '--no-show-signature', 'HEAD', '--diff-filter=AMT', '--format=%H', '--', `:(literal)${path}`],
     { cwd: repoPath },
   );
   if (!historyResult.ok) {
@@ -30466,7 +30482,7 @@ function hasEnvPathInGitHistory(
   useV36Detectors = false,
   useV23PemPrivateKeyGrammar = false,
 ): boolean {
-  const flags = ['--diff-filter=AM', '--name-only', '-z', '--format='];
+  const flags = ['--diff-filter=AMT', '--name-only', '-z', '--format='];
   const historyResult = execGit(['log', '--no-show-signature', 'HEAD', ...flags], { cwd: repoPath });
   if (!historyResult.ok) {
     if (stoppedAtOwnLimit(historyResult)) {

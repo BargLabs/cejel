@@ -8,6 +8,7 @@ import type {
 } from './schemas.js';
 
 import { sanitizePresentationLine, stripTerminalControls } from '../presentation-safety.js';
+import { redactText } from '../shared/redactor.js';
 import { stripFromQueryOrFragment } from './linear-strips.js';
 
 // INPUT BINDING — is an ingested scanner document about the thing this certificate is about?
@@ -153,7 +154,14 @@ function normalizeCommit(value: unknown): string | undefined {
 
 function boundedText(value: unknown, maxLength: number): string | undefined {
   if (typeof value !== 'string' || value.trim().length === 0) return undefined;
-  return sanitizePresentationLine(value, { fallback: 'unknown', maxLength });
+  const visibleText = sanitizePresentationLine(value, {
+    fallback: 'unknown',
+    maxLength: Number.MAX_SAFE_INTEGER,
+  });
+  return sanitizePresentationLine(redactText(visibleText, Number.MAX_SAFE_INTEGER), {
+    fallback: 'unknown',
+    maxLength,
+  });
 }
 
 /**

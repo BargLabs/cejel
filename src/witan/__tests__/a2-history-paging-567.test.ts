@@ -174,9 +174,9 @@ describe('#572 review: every batched path is the only source of some finding', (
   };
   // fixtureGitWithInput has the larger output buffer that 50,002 commit ids need.
   const revList = (repo: string): string[] => fixtureGitWithInput(repo, '', 'rev-list', 'HEAD').split('\n');
-  const isTreeEnumeration = (argv: readonly string[]) => argv[0] === 'diff-tree' && argv.includes('--diff-filter=AM');
+  const isTreeEnumeration = (argv: readonly string[]) => argv[0] === 'diff-tree' && argv.includes('--diff-filter=AMT');
   const isDeletedPathLog = (argv: readonly string[]) => argv[0] === 'log' && argv.includes('--diff-filter=D');
-  const isEnvPathLog = (argv: readonly string[]) => argv[0] === 'log' && argv.includes('--diff-filter=AM');
+  const isEnvPathLog = (argv: readonly string[]) => argv[0] === 'log' && argv.includes('--diff-filter=AMT');
   const batched = (reader: (argv: readonly string[]) => boolean): string[] =>
     stdinReads.filter(({ argv }) => reader(argv)).flatMap(({ commits }) => commits);
 
