@@ -122,7 +122,11 @@ describe('#560 R5-1: a .git file pointing at a missing gitdir is still "no repos
       for (const rubricVersion of [V17, V27]) {
         const report = scoreAt(dir, rubricVersion);
         expect(report.repo.headSha, rubricVersion).toBeUndefined();
-        expect(report.scanLimitations ?? [], rubricVersion).toEqual([]);
+        expect(report.scanLimitations ?? [], rubricVersion).toEqual(
+          expect.arrayContaining([
+            expect.stringContaining('bounded directory walk with different exclusion semantics'),
+          ]),
+        );
       }
       // The `.git` entry is visible but git cannot open it, so A2's history went unread and the
       // depth cannot be read. Since the operator's ruling of 2 Nov v17 abstains as v27 does: no
@@ -181,7 +185,11 @@ describe('#560 F5: a copied worktree whose gitdir is gone', () => {
     fixtureGit(origin, 'worktree', 'remove', '--force', worktree);
     const v17 = scoreAt(copy, V17);
     expect(v17.repo.headSha).toBeUndefined();
-    expect(v17.scanLimitations ?? []).toEqual([]);
+    expect(v17.scanLimitations ?? []).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('bounded directory walk with different exclusion semantics'),
+      ]),
+    );
     // Operator ruling of 2 Nov: v17 abstains here as v27 does (history_depth_unknown); until then it
     // kept A2 not applicable with UNOPENABLE_DISCLOSURE.
     expect(v17.insufficientSourceReason ?? '').toContain('(reason: history_depth_unknown)');

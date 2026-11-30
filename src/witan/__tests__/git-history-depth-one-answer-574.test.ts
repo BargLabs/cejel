@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -254,6 +254,25 @@ describe('#574 item A: one history-depth answer per scan', () => {
         expect(b2.notes ?? '').toContain('could not tell whether this clone is shallow');
       }
     }
+  });
+
+  it('a timeout checking a visible broken .git file is named as a failed read, not as an unopenable repository', () => {
+    const repoPath = join(scratch, 'broken-gitfile-repo');
+    mkdirSync(join(repoPath, 'src'), { recursive: true });
+    writeFileSync(join(repoPath, 'package.json'), '{"name":"broken-gitfile","version":"1.0.0"}\n');
+    writeFileSync(join(repoPath, 'README.md'), '# broken gitfile fixture\n');
+    writeFileSync(join(repoPath, 'src', 'index.js'), 'export const ok = true;\n');
+    injected.gitEntry = danglingGitFile;
+    const loaded = scanFailing(repoPath, V17, (argv) =>
+      argv[0] === 'rev-parse' && argv.includes('--git-dir') ? 'timeout' : null,
+    );
+    injected.gitEntry = undefined;
+
+    expect(loaded.scanLimitations ?? []).toContain(
+      "Cejel: local git repository openness check exceeded the 30 second timeout. Cejel continued with reduced Git history evidence.",
+    );
+    expect(criterion(loaded, 'A2').notes ?? '').toContain("stopped at Cejel's own 30-second timeout");
+    expect(criterion(loaded, 'A2').notes ?? '').not.toContain('unopenable');
   });
 });
 

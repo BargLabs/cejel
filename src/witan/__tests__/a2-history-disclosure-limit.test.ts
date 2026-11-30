@@ -49,12 +49,12 @@ const MIDDLE =
   ". Marking A2 not applicable rests in part on Cejel's scans of earlier commits for .env files and " +
   'credential-shaped values, so a complete read of the history may make A2 applicable and give it a score.';
 
-// Three of A2's history reads fall short: the .env-path log (`--diff-filter=AM --name-only`, whole
+// Three of A2's history reads fall short: the .env-path log (`--diff-filter=AMT --name-only`, whole
 // and in its batched re-read) stops at the 8 MiB output limit, the per-path log of a deleted
 // credential-shaped file at the timeout, and the history secret scan's `git rev-list HEAD` fails
 // outright. The history also holds a credential-shaped path with a tab in its name.
 const isEnvPathRead = (argv: readonly string[]) =>
-  argv[0] === 'log' && argv.includes('--diff-filter=AM') && argv.includes('--name-only');
+  argv[0] === 'log' && argv.includes('--diff-filter=AMT') && argv.includes('--name-only');
 const isPathHistoryRead = (argv: readonly string[]) => argv[0] === 'log' && argv.includes('--format=%H') && argv.includes('--');
 const isRevisionEnumeration = (argv: readonly string[]) => argv.length === 2 && argv[0] === 'rev-list' && argv[1] === 'HEAD';
 const OVERFLOWING_READS = (argv: readonly string[]): GitExecFailureReason | null =>

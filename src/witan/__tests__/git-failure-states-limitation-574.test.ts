@@ -159,10 +159,19 @@ describe('#574: a failed history-depth check is stated (history-depth.ts readHis
     }
   });
 
-  it('an expected absence (git answers "no repository") adds no scan limitation, as before', () => {
+  it('a missing Git repository discloses that inventory used the bounded directory walk', () => {
     const idle = scan(repos.complete, V17);
-    const absent = scanFailing(repos.complete, V17, (argv) => (isShallowCheck(argv) ? 'not_a_repo' : null));
-    expect(absent.scanLimitations).toEqual(idle.scanLimitations);
+    const absent = scanFailing(repos.complete, V17, () => 'not_a_repo');
+    expect(absent.scanLimitations).not.toEqual(idle.scanLimitations);
+    expect(absent.scanLimitations?.join('\n')).toContain('bounded directory walk with different exclusion semantics');
+  });
+
+  it('an injected ls-files timeout names the bounded inventory fallback', () => {
+    const loaded = scanFailing(repos.complete, V17, (argv) => (argv[0] === 'ls-files' ? 'timeout' : null));
+    expect(loaded.scanLimitations?.join('\n')).toContain(
+      'Tracked-file inventory was unavailable because execution exceeded the explicit 30 second timeout. Cejel used a bounded directory walk with different exclusion semantics',
+    );
+    expect(loaded.criteria.length).toBeGreaterThan(0);
   });
 });
 
