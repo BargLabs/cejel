@@ -18,6 +18,9 @@ afterEach(() => {
 describe('packaged shared redactor', () => {
   it('redacts credential-bearing free text and fails closed on high-entropy tokens', () => {
     expect(redactText(`scanner emitted ${TOKEN}`)).toBe('[redacted: secret]');
+    expect(redactText('scanner reported https://example.invalid/?access_token=opaque-value')).toBe(
+      '[redacted: secret]',
+    );
     expect(redactText('token dGhpc2lzYXNlY3JldDEyMzQ1Njc4OQ pasted')).toBe('[redacted: unclassified]');
     expect(redactText('ordinary scanner result')).toBe('ordinary scanner result');
   });
@@ -40,7 +43,7 @@ describe('packaged shared redactor', () => {
                 ruleId: `credential-rule-${TOKEN}`,
                 severity: 'critical',
                 message: `found ${TOKEN}`,
-                location: `https://user:${TOKEN}@example.invalid/path`,
+                location: 'https://example.invalid/path?access_\u0000token=opaque-value',
               },
             ],
           },
@@ -51,6 +54,7 @@ describe('packaged shared redactor', () => {
     const record = readIngestDocument(path);
     const serialized = JSON.stringify(record);
     expect(serialized).not.toContain(TOKEN);
+    expect(serialized).not.toContain('\\u0000');
     expect(record.identity.producers).toEqual([
       { name: '[redacted: secret]', version: '[redacted: secret]' },
     ]);
