@@ -10,6 +10,8 @@
 pinned to one commit. Whoever receives it, a customer, a buyer or an acquirer, can run the same
 Cejel version on the same commit themselves, offline, and get the same result. No LLM, no signup.
 
+[Explore a sample certificate in the Cejel Hugging Face Space](https://huggingface.co/spaces/BargLabs/cejel).
+
 Add it to a workflow; the result is posted to the job summary:
 
 ```yaml
