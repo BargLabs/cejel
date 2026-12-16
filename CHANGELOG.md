@@ -74,6 +74,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   reconciling source adds 0.2 to A5, up to 0.6. Every rubric but v28 is unchanged, byte for byte;
   every fixture that scores higher is listed in `leaderboard/RUBRIC_CHANGELOG.md`. No holdout or
   calibration ran.
+- **Prospective v28: a PEM private key at a test, demo, example, vendored or CI path is
+  informational, and a scored A2 survives Git LFS pointers it never reads.** Every rubric but v28 is
+  unchanged, byte for byte; no holdout or calibration ran. Under v28 only:
+  - **Where a PEM private key sits decides its severity.** A key in the tree or in history is an
+    info finding, worded as a test/fixture key, where the test/fixture path rule every detector uses
+    holds, where a folder is named `3rdparty`, `third_party`, `third-party`, `thirdparty`, `vendor`
+    or `vendored`, where a folder is named `ci`, or where a folder or the file name contains one of
+    the whole words test, tests, testing, testdata, spec, specs, fixture, fixtures, demo, demos,
+    example, examples, sample, samples, dummy, fake, mock or mocks. A name is split into words at
+    `-`, `_`, `.`, spaces, a lower-to-upper case change and a letter-digit change, so
+    `server-tests`, `localDemoCerts` and `example.key.pem` match and `attestation`, `latest` and
+    `testimonials` do not. Such a key no longer makes A2 applicable: where it is A2's only surface,
+    A2 is not applicable as under v27, and the info finding is still reported. It never stops the
+    scan, so it cannot hide a key or secret elsewhere. A key anywhere else (`config/`, `ssl/`,
+    `certs/`, `deploy/`, `keys/`, a Kubernetes or Helm folder other than `ci/`) stays critical. Every
+    other kind of secret keeps the shared rule. This never scores v28 above v27.
+  - **A scored A2 keeps its rating beside Git LFS pointers it never reads.** Where A2's only unread
+    files are LFS pointers and none is a file A2 reads as content (a `.gitignore`, an env file,
+    implementation source, a credential file, or a file of a type Cejel reads as text), so the
+    pointers are audio, model weights, fonts, images or other assets, A2 keeps its score, cites each
+    pointer and says in one sentence that none is a file it reads. v27 abstains there. A pointer A2
+    could read still makes it abstain. This can score v28 above v27; every fixture that does is
+    listed in `leaderboard/RUBRIC_CHANGELOG.md`.
 
 ### Changed
 
