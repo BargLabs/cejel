@@ -37,6 +37,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   canonical JSON or does not hold together, writes the record back byte for byte, and, run with the
   cejel version the record names, writes the same certificate bytes. See
   `docs/release-certificate.md`.
+- **`cejel attest` joins a claim record to the head commit that was merged** (#782). A claim record
+  gives a verdict only when it was made at the head commit the range lists for its pull request.
+  One made at an earlier head is carried and named (`claim_record_not_at_merged_head`) but gives no
+  verdict, so it can no longer make a release `holds`. When the merged head is not known
+  (`merged_head_not_known`: no range, an incomplete one, or no head listed), no claim record gives a
+  verdict. Each claim entry now carries the merged `headSha`. `--record` builds the stored record
+  again from what it holds and compares the bytes, so every own row, the placement of every claim
+  record and the merged pull request count are rechecked, not only the row statuses. The range file
+  is named by its SHA-256 (`range.source`, also a Statement subject; library:
+  `readReleaseRangeFile`). A range file is refused when a commit-SHA ref resolves to another commit
+  or when its commits leave out the release commit. The `npx` command printed for another cejel
+  version appears only when the record's version is plain semver, with its paths quoted (#783).
 
 - **Prospective rubric v28, `witan-rubric-v28-prospective-2026-11-20`: v27 plus three A1 readings.**
   It is selectable with `--rubric-pin` and is never the default; v17 stays the default, and v17

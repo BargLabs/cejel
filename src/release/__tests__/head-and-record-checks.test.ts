@@ -48,7 +48,7 @@ function build(o: { claims?: Buffer[]; range?: ReturnType<typeof readRange> | nu
 
 const firstPageTexts = (r: ReleaseRecord) => {
   const p = buildReleaseFirstPage(r);
-  const t = (xs: Array<{ text: string }>) => xs.map((x) => x.text);
+  const t = (xs: ReadonlyArray<{ text: string }>) => xs.map((x) => x.text);
   return { holds: t(p.holds), wrong: t(p.wrong), notKnown: t(p.notKnown), next: t(p.checkNext) };
 };
 

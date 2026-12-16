@@ -64,7 +64,10 @@ in a Worker, with its own fetch. The release and previous refs given on the comm
 the range's, or the command stops with a usage error.
 
 With no `--range`, the record says so (`release_range_not_given`), lists every claim record given,
-and the result is at best `not_known`. If `--release` is a full commit SHA, it names the release
+and the result is at best `not_known`. With a range file, the record names it by file name and the
+SHA-256 of its bytes (`range.source`), and the Statement lists it as a subject after the gate
+record. A range file is refused when a ref that is a full commit SHA resolves to another commit, or
+when its commits leave out the release commit. If `--release` is a full commit SHA, it names the release
 commit, so the gate record's commit can still be compared.
 
 A range has a **basis**: `previous_flag` (the previous release was given), `nearest_earlier_tag`
@@ -85,11 +88,25 @@ were not), or `unread`.
 A row that does not pass is `unverifiable`: it says something is not known, never that something
 failed.
 
+## Claim entries: joined on the merged head
+
+A claim record is joined to a merged pull request on the head commit it checked, never on the pull
+request number alone. Each entry carries the head commit GitHub merged (`headSha`, from the range).
+Only claim records made at that head give a verdict: the entry fails if one of them fails, is
+`unverifiable` if one of them could not be checked, and passes if they all pass. A claim record
+made at another head says nothing about the merged code. It is carried unchanged and named under
+`claim_record_not_at_merged_head`, but it gives no verdict, passing or failing. An entry with no
+record at the merged head is `unverifiable`. When the merged head is not known, because there is no
+range, the range does not list the pull request, or it lists no head commit, the entry is
+`unverifiable` (`merged_head_not_known`) whatever its records say.
+
 ### Reason codes
 
 | Code | Meaning |
 |---|---|
 | `no_claim_record` | No claim record was given for this merged pull request, so what its coding agent reported is unchecked. An entry with no claim record never holds. |
+| `claim_record_not_at_merged_head` | A claim record was made at a head commit other than the one GitHub merged. It is carried, but gives no verdict. The records and their heads are the subjects. |
+| `merged_head_not_known` | The head commit merged for this pull request is not known, so no claim record gives a verdict. |
 | `gate_record_other_repository` | The gate record is for another repository. Its rows are carried, but say nothing about this one. |
 | `claim_record_other_repository` | A claim record is for another repository or forge. It is carried, but says nothing about this repository's pull requests. |
 | `gate_record_not_at_release_commit` | The gate record was read at another commit, so its rows may not describe the gate at the release. |
@@ -106,11 +123,12 @@ The gate check's own reason codes stay inside its rows, unchanged.
 panel, and sections as cards. It opens with four lists, the same four questions Cejel's scan
 certificate opens with, fed by the gate and claim rows unchanged:
 
-- **What holds:** gate rows that passed, pull requests whose claim records all passed, and record
-  rows that passed.
+- **What holds:** gate rows that passed, pull requests whose claim records at the merged head all
+  passed, and record rows that passed.
 - **What is wrong:** gate rows and claim entries that failed.
-- **What is not known:** gate rows that could not be checked, pull requests with no claim record or
-  with claims that could not be checked, and record rows that did not pass.
+- **What is not known:** gate rows that could not be checked, pull requests with no claim record,
+  with no claim record at the merged head, with no merged head known, or with claims that could not
+  be checked, and record rows that did not pass.
 - **What to check next:** one line for each wrong or not-known item.
 
 The first page has **no overall verdict line**. The record's result is in `summary.result` and the
@@ -163,9 +181,16 @@ It refuses (exit 64, nothing written) a record that:
 - is not a `cejel-release-record-0.1` record, or has a field the format does not have;
 - is not byte for byte its own RFC 8785 canonical JSON, so not the bytes that were written and
   hashed (a pretty-printed copy, or one with a trailing newline, is refused);
-- does not hold together: its counts, result or exit code do not follow from its rows and entries,
-  a claim entry's status does not follow from its claim records, or one of its own rows has the
-  wrong status for its reasons.
+- does not hold together: built again from what it holds, by the rules that made it, it does not
+  give the same bytes. This recomputes the counts, the result and the exit code, each claim entry's
+  status from its records and merged head, each of its own rows from the gate record, the release
+  commit and the range (not only the row's status from its reasons), where each claim record is
+  placed (an entry, outside the range, or another repository), the merged pull request count, the
+  sorting, and duplicates.
+
+What it cannot recheck is which pull requests the range listed. The record carries them only as its
+entries, so a record with an entry removed, and its counts changed to match, still holds together.
+The range file's SHA-256 (`range.source`) names the file that settles it.
 
 It does not check a signature. Hosted signs the Statement; check that signature with the tool it
 names, against the `release-record.intoto.json` this writes, which has the same bytes as the
@@ -176,7 +201,8 @@ same too. The certificate is made by the cejel version that renders it. Run the 
 names in `tool.version`, and the certificate has the same bytes as the one made with the record.
 Another version still renders it, says on stderr which version built the record and that the
 certificate may differ, and prints the `npx @cejel/cejel@<version>` command that gives the same
-bytes. The exit code is the record's.
+bytes. It prints that command only when the record's version is plain semver, with the paths quoted
+as shell words, because the record may come from someone else. The exit code is the record's.
 
 ## A certificate produced by a service
 
