@@ -134,6 +134,40 @@ Below the first page, each section is built only from the record and Cejel's own
 The terminal block prints the same four lists, the counts and the rating line. The same record and
 report give the same certificate, byte for byte.
 
+## Standards mapping: SLSA Source Track
+
+Section 5 of the certificate carries this table. It names, for each gate check, the requirement on
+SLSA v1.2's [Source Track requirements page](https://slsa.dev/spec/v1.2/source-requirements) that
+the check gives evidence toward. It is evidence toward a requirement, read for one release; it does
+not say that the requirement is met, and no SLSA level is stated for any repository or anyone. A
+gate check whose row failed or could not be checked gives no evidence. The source of the rows is
+`src/release/standards.ts`; a test keeps this table and that file the same.
+
+<!-- release-standards-mapping:start -->
+| Gate check | Source Track requirement it gives evidence toward |
+|---|---|
+| `gate_files_owned` | Continuous technical controls |
+| `human_review_required` | Continuous technical controls; Two-party review; Final revision reviewed, including changes made during review |
+| `writer_not_approver` | Continuous technical controls; Two-party review |
+| `agents_cannot_bypass` | Continuous technical controls |
+| `required_checks_fail_closed` | Continuous technical controls |
+| `agent_merges_touching_gates` | Two-party review; Trusted robot exceptions |
+| `lessons_hold` | none mapped |
+<!-- release-standards-mapping:end -->
+
+What the gate check reads for each requirement:
+
+- **Continuous technical controls:** the rulesets and branch protection in force, and whether the
+  control holds against coding agents. The organization defines and documents the control; the row
+  is evidence for it.
+- **Two-party review:** whether a person other than the writer must approve a change. SLSA counts
+  trusted persons, who are people; a change written by a coding agent and approved by one person has
+  one.
+- **Final revision reviewed, including changes made during review:** whether stale approvals are
+  dismissed and whether the last push must be approved by someone else.
+- **Trusted robot exceptions:** agent merges that touched gate files, leaving out dependency bots
+  unless they are declared; a declared exception is the organization's decision.
+
 ## Files
 
 | File | What it is |
