@@ -213,3 +213,49 @@ describe('the whole certificate', () => {
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
   });
 });
+
+describe('a certificate produced by a service is still a Cejel release certificate', () => {
+  function produced(producer: string | null) {
+    return buildReleaseRecord({
+      repository: REPO,
+      apiUrl: 'https://api.github.com',
+      readAt: READ_AT,
+      tool: { name: 'cejel', version: '0.0.0-test' },
+      producer,
+      release: 'v1.1.0',
+      previous: 'v1.0.0',
+      range: readRange([12]),
+      gate: parseGateRecord(gateRecordBytes(), 'darz-record.json'),
+      claims: [parseClaimRecord(claimRecordBytes({ pullRequest: 12 }), 'claim-0.json')],
+    });
+  }
+
+  it('names the producer in the header, the footer and the terminal block, under the Cejel name', () => {
+    const record = produced('Darz hosted');
+    expect(record.producer).toBe('Darz hosted');
+    const html = renderReleaseCertificate(record);
+    expect(html).toContain('<p class="eyebrow">Cejel release certificate</p>');
+    expect(html).toContain('<dt>Produced by</dt><dd>Darz hosted');
+    expect(html).toContain('This is a Cejel release certificate, produced by Darz hosted with the cejel library. Cejel signs nothing in it.');
+    expect(html).not.toContain('are not signed');
+    expect(renderReleaseTerminal(record).split('\n')[0]).toContain('Cejel release certificate  produced by Darz hosted');
+  });
+
+  it('a record with no producer has no Produced by line and keeps the unsigned notice', () => {
+    const record = produced(null);
+    expect(record.producer).toBeNull();
+    const html = renderReleaseCertificate(record);
+    expect(html).not.toContain('<dt>Produced by</dt>');
+    expect(html).toContain('are not signed');
+  });
+
+  it('the first page is the same with or without a producer', () => {
+    expect(buildReleaseFirstPage(produced('Darz hosted'))).toEqual(buildReleaseFirstPage(produced(null)));
+  });
+
+  it('refuses a producer name that is empty, too long, padded or holds a control character', () => {
+    for (const bad of ['', ' Darz hosted', 'Darz hosted ', 'x'.repeat(81), 'Darz\nhosted']) {
+      expect(() => produced(bad), JSON.stringify(bad)).toThrow(/producer must be/);
+    }
+  });
+});

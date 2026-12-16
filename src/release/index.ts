@@ -41,6 +41,7 @@ export {
   buildReleaseFirstPage,
   releaseCounts,
   releaseFirstPageFixedSentences,
+  releaseProducerNotice,
   releaseRatingLine,
   renderReleaseCertificate,
   renderReleaseTerminal,

@@ -240,6 +240,11 @@ export const RELEASE_RATING_NOTICE =
 export const RELEASE_UNSIGNED_NOTICE =
   'This certificate and its release record are not signed. The record’s SHA-256 is given above so that a copy can be compared byte for byte.';
 
+/** The footer of a certificate whose record names its producer. Cejel itself signs nothing. */
+export function releaseProducerNotice(producer: string): string {
+  return `This is a Cejel release certificate, produced by ${producer} with the cejel library. Cejel signs nothing in it. The release record’s SHA-256 is given above so that a copy can be compared byte for byte with the record ${producer} keeps.`;
+}
+
 // ---- HTML ---------------------------------------------------------------------------------------
 
 function escapeHtml(value: unknown): string {
@@ -330,6 +335,7 @@ function renderHeader(record: ReleaseRecord, sha256: string): string {
     <div><dt>Release commit</dt><dd><code>${escapeHtml(record.release.commitSha ?? 'not known')}</code></dd></div>
     <div><dt>Range</dt><dd>${escapeHtml(rangeLine(record))}</dd></div>
     <div><dt>Read at</dt><dd>${escapeHtml(record.readAt)}</dd></div>
+    ${record.producer === null ? '' : `<div><dt>Produced by</dt><dd>${escapeHtml(record.producer)} <span class="muted">(as the record names it)</span></dd></div>`}
     <div><dt>Built by</dt><dd>${escapeHtml(`${record.tool.name} ${record.tool.version}`)}</dd></div>
     <div><dt>Release record</dt><dd>${escapeHtml(record.format)}, SHA-256 <code>${escapeHtml(sha256)}</code></dd></div>
     <div><dt>Inputs</dt><dd><ul class="inputs">${inputs.join('')}</ul></dd></div>
@@ -585,7 +591,7 @@ ${renderLessons(record)}
 ${renderStandards(record)}
 ${renderCounts(record)}
 ${renderRating(record, options.report)}
-<footer><p>${escapeHtml(RELEASE_UNSIGNED_NOTICE)}</p></footer>
+<footer><p>${escapeHtml(record.producer === null ? RELEASE_UNSIGNED_NOTICE : releaseProducerNotice(record.producer))}</p></footer>
 </main>
 </body>
 </html>
@@ -600,7 +606,7 @@ export function renderReleaseTerminal(record: ReleaseRecord, options: ReleaseCer
   const c = releaseCounts(record);
   const lines: string[] = [];
   lines.push(
-    `${record.tool.name} ${record.tool.version}  release certificate  ${record.repository}  release ${record.release.ref} @ ${short(record.release.commitSha)}  range ${rangeLine(record)}  read ${record.readAt}`,
+    `${record.tool.name} ${record.tool.version}  Cejel release certificate${record.producer === null ? '' : `  produced by ${record.producer}`}  ${record.repository}  release ${record.release.ref} @ ${short(record.release.commitSha)}  range ${rangeLine(record)}  read ${record.readAt}`,
   );
   const list = (title: string, items: ReadonlyArray<{ area: string; text: string }>) => {
     lines.push('', `${title} (${items.length})`);

@@ -101,6 +101,12 @@ export interface ReleaseRecordInputs {
   readAt: string;
   /** The tool that builds the record, e.g. `{ name: 'cejel', version: '0.6.12' }`. */
   tool: { name: string; version: string };
+  /**
+   * The service that produced the record with this library, as it names itself, e.g. 'Darz hosted'.
+   * Null or absent on the command line. The certificate stays a Cejel release certificate either
+   * way; this only says where it was made. Not checked: it is the caller's statement.
+   */
+  producer?: string | null;
   /** The release ref, as given. Used when no range is given; a range carries its own. */
   release: string;
   /** The previous release ref, as given, or null. Used when no range is given. */
@@ -145,6 +151,8 @@ export interface RecordRow {
 export interface ReleaseRecord {
   format: typeof RELEASE_RECORD_FORMAT;
   tool: { name: string; version: string };
+  /** The service that produced the record, as it names itself; null when made by the cejel command. */
+  producer: string | null;
   repository: string;
   apiUrl: string;
   readAt: string;
@@ -339,9 +347,16 @@ export function releaseResult(summary: Omit<ReleaseRecord['summary'], 'result'>)
   return 'holds';
 }
 
+/** A producer name: 1 to 80 characters, no control characters, no leading or trailing space. */
+const PRODUCER_NAME = /^(?! )[^\x00-\x1f\x7f]{1,80}(?<! )$/;
+
 /** Build the release record from parsed inputs. The same inputs give the same value, whatever order the claims come in. */
 export function buildReleaseRecord(inputs: ReleaseRecordInputs): ReleaseRecord {
   const { repository, gate } = inputs;
+  const producer = inputs.producer ?? null;
+  if (producer !== null && !PRODUCER_NAME.test(producer)) {
+    throw new ReleaseInputError('producer must be 1 to 80 characters, with no control characters and no leading or trailing space');
+  }
   const given = inputs.range !== null;
   const range = inputs.range ?? rangeNotGiven(inputs);
 
@@ -429,6 +444,7 @@ export function buildReleaseRecord(inputs: ReleaseRecordInputs): ReleaseRecord {
   return {
     format: RELEASE_RECORD_FORMAT,
     tool: { name: inputs.tool.name, version: inputs.tool.version },
+    producer,
     repository,
     apiUrl: inputs.apiUrl,
     readAt: inputs.readAt,

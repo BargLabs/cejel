@@ -134,6 +134,16 @@ Below the first page, each section is built only from the record and Cejel's own
 The terminal block prints the same four lists, the counts and the rating line. The same record and
 report give the same certificate, byte for byte.
 
+## A certificate produced by a service
+
+The certificate is Cejel's wherever it is made. When a service builds the record with the library
+(`@cejel/cejel/release`), for example Darz hosted, it passes its own name as `producer`. The record
+then carries `producer`, and the certificate is still titled **Cejel release certificate**, in the
+same format. Its header adds a "Produced by" line, and its footer says the certificate was produced
+by that service with the cejel library and that Cejel signs nothing in it. The four lists and every
+section are the same with or without a producer. The producer is the caller's statement, shown as
+the record names it; Cejel does not check it. A record made by `cejel attest` has `producer: null`.
+
 ## Standards mapping: SLSA Source Track
 
 Section 5 of the certificate carries this table. It names, for each gate check, the requirement on

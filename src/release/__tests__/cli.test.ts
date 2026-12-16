@@ -57,6 +57,7 @@ describe('cejel attest writes the record and the certificate for each of the thr
     const record = JSON.parse(bytes.toString('utf8'));
     expect(record.summary.result).toBe('holds');
     expect(record.tool).toEqual({ name: 'cejel', version: '0.0.0-test' });
+    expect(record.producer).toBeNull();
     const statement = JSON.parse(read(out, RELEASE_RECORD_STATEMENT_FILE).toString('utf8'));
     expect(statement.predicate).toEqual(record);
     expect(r.stdout).toContain('What holds');

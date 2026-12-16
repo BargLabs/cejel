@@ -29,7 +29,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   counts and Cejel's own codebase rating. Offline: the release range is given as a file. A new
   library entry, `@cejel/cejel/release`, exports the same functions for a Cloudflare Worker with
   `nodejs_compat`, including `readReleaseRange`, which takes the caller's fetch. Ported from
-  BargLabs/darz-dev#108, which is not merged. See `docs/release-certificate.md`.
+  BargLabs/darz-dev#108, which is not merged. A record built by a service names it as
+  `producer` (Darz hosted, say), and its certificate is still a Cejel release certificate, with a
+  "Produced by" line. See `docs/release-certificate.md`.
 
 - **Prospective rubric v28, `witan-rubric-v28-prospective-2026-11-20`: v27 plus three A1 readings.**
   It is selectable with `--rubric-pin` and is never the default; v17 stays the default, and v17
