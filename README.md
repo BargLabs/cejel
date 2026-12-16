@@ -434,6 +434,28 @@ prints that boundary on every successful verification.
 - `-h`, `--help` — print usage and exit successfully
 - `-v`, `--version` — print the version derived from the package manifest and exit successfully
 
+## Release certificate
+
+`cejel attest` builds one release record from a release's gate record (from Darz) and its claim
+records (from Dunstan), and writes it with the release certificate. It is not in 0.6.12; it ships
+in the release after it:
+
+```bash
+npx @cejel/cejel@latest attest owner/repo --release v1.1.0 --previous v1.0.0 \
+  --gate darz-record.json --claim pr-12.json --claim pr-13.json \
+  --range range.json --report .cejel/report.json --out release
+```
+
+Every gate row and claim row is carried unchanged, and every merged pull request is listed, those
+with no claim record too. The result is `failed` (exit 1), `not_known` (exit 2) or `holds`
+(exit 0); a context row gives no verdict. The certificate opens with the same four lists as a scan
+certificate and carries no overall verdict line; Cejel's rating of the code is its own section.
+Offline: the release range is given as a file. Nothing is signed. A stored record, one made by a
+service such as Darz Hosted included, renders again with `cejel attest --record release-record.json
+--out <dir>` (and `--report` when the record names one); run with the cejel version the record
+names, the certificate has the same bytes. See
+[docs/release-certificate.md](docs/release-certificate.md); the library is `@cejel/cejel/release`.
+
 ## Supported languages
 
 Cejel reads a repository's file tree, not its bytecode — it needs to recognise a file's

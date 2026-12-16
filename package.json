@@ -38,7 +38,11 @@
     "cejel-mcp": "dist/mcp/index.js"
   },
   "exports": {
-    "./decision-contracts": "./dist/packs/decision-contracts/index.js"
+    "./decision-contracts": "./dist/packs/decision-contracts/index.js",
+    "./release": {
+      "types": "./dist/release/index.d.ts",
+      "import": "./dist/release/index.js"
+    }
   },
   "files": [
     "dist",

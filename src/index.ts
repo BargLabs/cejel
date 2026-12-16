@@ -44,6 +44,7 @@ export { WitanReportSchema, verifyWitanAttestationBinding };
 import { serveCejelMcpOverStdio } from './mcp/stdio.js';
 import { npxVersionMismatchWarning } from './npx-version-guard.js';
 import { refuseSymlinkedOutputs, writeOutputFile, writeOutputFiles } from './output-files.js';
+import { runAttestCli } from './release/cli.js';
 import { runCejelScan } from './scan.js';
 import { buildPlainSummary } from './plain-summary.js';
 import { stripTerminalControls } from './presentation-safety.js';
@@ -128,6 +129,7 @@ export type CejelCliInvocation =
   | CejelVerifyInvocation
   | CejelExportInvocation
   | { command: 'issue'; options: CejelIssueOptions }
+  | { command: 'attest'; args: readonly string[] }
   | { command: 'mcp' };
 
 const DEFAULT_OUT_DIR = '.cejel';
@@ -326,6 +328,8 @@ Usage:
   npx ${NPX_PACKAGE_NAME} export gitlab-codequality <report.json> [-o gl-code-quality-report.json]
   npx ${NPX_PACKAGE_NAME} export gitlab-metrics <report.json> [-o metrics.txt]
   npx ${NPX_PACKAGE_NAME} mcp
+  npx ${NPX_PACKAGE_NAME} attest <owner>/<repo> --release <tag|sha> --gate <file> --out <dir> [--claim <file>]... [--range <file>] [--report <file>]
+  npx ${NPX_PACKAGE_NAME} attest --record <release-record.json> --out <dir> [--report <file>]
   npx ${NPX_PACKAGE_NAME} issue [path] --report <report.json> --attestation <attestation.json> --key <key.pub> --engagement-ref <ref>
 
 Commands:
@@ -335,6 +339,8 @@ Commands:
   export  write report.json's located findings as a GitLab Code Quality report, or its scores
           as a GitLab metrics report (offline)
   mcp     serve the MCP server over stdio (the same server as the cejel-mcp bin)
+  attest  build a release record from a gate record and claim records, and write the release
+          certificate (offline; cejel attest --help)
   issue   re-run this version at the certificate's revision and, only if report.json reproduces
           byte for byte, write an unsigned issuance.json for the issuer to sign through ssh-agent
 
@@ -430,6 +436,13 @@ async function runWitanCli(
   }
   if (invocation.command === 'export') {
     return runExport(invocation);
+  }
+  if (invocation.command === 'attest') {
+    return runAttestCli(invocation.args, {
+      stdout: (text) => process.stdout.write(text),
+      stderr: (text) => process.stderr.write(text),
+      version: cliVersion(),
+    });
   }
 
   const options = invocation.options;
@@ -556,6 +569,9 @@ export function parseCliInvocation(args: readonly string[]): CejelCliInvocation 
       throw new Error(`cejel mcp takes no arguments; got ${mcpArgs.join(' ')}`);
     }
     return { command: 'mcp' };
+  }
+  if (command === 'attest') {
+    return { command: 'attest', args: args.slice(1) };
   }
   if (command === 'issue') {
     const issueArgs = args.slice(1);
