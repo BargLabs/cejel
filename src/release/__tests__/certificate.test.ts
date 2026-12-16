@@ -207,7 +207,7 @@ describe('the whole certificate', () => {
 
   it('escapes everything taken from the inputs', () => {
     const record = build();
-    (record.gate.rows[0] as { title: string }).title = '<script>alert(1)</script>';
+    (record.gate.rows[0] as unknown as { title: string }).title = '<script>alert(1)</script>';
     const html = renderReleaseCertificate(record);
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');

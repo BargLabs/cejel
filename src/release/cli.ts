@@ -13,11 +13,12 @@ import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 import { refuseSymlinkedOutputs, writeOutputFiles } from '../output-files.js';
-import { type WitanReport, WitanReportSchema } from '../witan/schemas.js';
+import type { WitanReport } from '../witan/schemas.js';
 import { renderReleaseCertificate, renderReleaseTerminal } from './certificate.js';
 import { ReleaseInputError } from './errors.js';
 import { DEFAULT_API_URL } from './github-client.js';
 import { type ReleaseRange, parseReleaseRange } from './range.js';
+import { parseCejelReport } from './report-input.js';
 import {
   type ClaimInput,
   type GateInput,
@@ -183,18 +184,6 @@ function parseInput<T>(flag: string, path: string, parse: (bytes: Uint8Array, na
   }
 }
 
-function parseReport(bytes: Uint8Array, name: string): WitanReport {
-  let doc: unknown;
-  try {
-    doc = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  } catch {
-    throw new ReleaseInputError(`${name} is not UTF-8 JSON`);
-  }
-  const parsed = WitanReportSchema.safeParse(doc);
-  if (!parsed.success) throw new ReleaseInputError(`${name} is not a Cejel report.json`);
-  return parsed.data;
-}
-
 /** A range given as a file must be the range of this repository and these refs. */
 function checkRange(range: ReleaseRange, a: AttestArgs): void {
   if (range.repository.toLowerCase() !== a.repo.toLowerCase()) {
@@ -224,7 +213,7 @@ function readAttestInputs(a: AttestArgs): AttestInputs {
     gate: parseInput('--gate', a.gate, parseGateRecord),
     claims: a.claims.map((c) => parseInput('--claim', c, parseClaimRecord)),
     range,
-    report: a.report === null ? null : parseInput('--report', a.report, parseReport),
+    report: a.report === null ? null : parseInput('--report', a.report, parseCejelReport),
   };
 }
 
