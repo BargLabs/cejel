@@ -71,7 +71,7 @@ describe('cejel attest writes the record and the certificate for each of the thr
     const record = JSON.parse(read(out, RELEASE_RECORD_FILE).toString('utf8'));
     expect(record.summary.result).toBe('failed');
     expect(record.gate.rows).toEqual(gateRecord({ statuses: { gate_files_owned: 'fail' } }).checks);
-    expect(read(out, RELEASE_CERTIFICATE_FILE).toString('utf8')).toContain('What is wrong (1)');
+    expect(read(out, RELEASE_CERTIFICATE_FILE).toString('utf8')).toContain('What is wrong <span class="plain-count">(1)</span>');
   });
 
   it('not known: a merged pull request with no claim record; exit 2, named on the first page', () => {
@@ -79,7 +79,7 @@ describe('cejel attest writes the record and the certificate for each of the thr
     const r = run(args);
     expect(r.code).toBe(ATTEST_EXIT.notKnown);
     const html = read(out, RELEASE_CERTIFICATE_FILE).toString('utf8');
-    const first = html.slice(html.indexOf('<section class="first-page"'), html.indexOf('</section>'));
+    const first = html.slice(html.indexOf('<!-- cejel:first-page -->'), html.indexOf('<!-- /cejel:first-page -->'));
     expect(first.split('What is not known')[1]).toContain('Pull request #12 has no claim record');
     expect(r.stdout).toContain('Pull request #12 has no claim record');
   });

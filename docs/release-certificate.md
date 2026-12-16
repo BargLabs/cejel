@@ -101,8 +101,10 @@ The gate check's own reason codes stay inside its rows, unchanged.
 
 ## The certificate
 
-`certificate.html` opens with four lists, the same four questions Cejel's scan certificate opens
-with, fed by the gate and claim rows unchanged:
+`certificate.html` is in Cejel's certificate format: the scan certificate's styles (shared through
+`src/witan/certificate-css.ts`), its "Read this first" box, the Cejel mark, a meta table with a side
+panel, and sections as cards. It opens with four lists, the same four questions Cejel's scan
+certificate opens with, fed by the gate and claim rows unchanged:
 
 - **What holds:** gate rows that passed, pull requests whose claim records all passed, and record
   rows that passed.
@@ -112,7 +114,7 @@ with, fed by the gate and claim rows unchanged:
 - **What to check next:** one line for each wrong or not-known item.
 
 The first page has **no overall verdict line**. The record's result is in `summary.result` and the
-exit code.
+exit code. The side panel beside the title holds counts for the release, not a score.
 
 Below the first page, each section is built only from the record and Cejel's own report:
 
@@ -128,8 +130,13 @@ Below the first page, each section is built only from the record and Cejel's own
    toward a requirement, never that a requirement is met, and states no SLSA level.
 6. **Counts:** rows by status, merged pull requests, and how many have a claim record.
 7. **Codebase rating:** Cejel's own rating of the code, from `--report`, in its own section with its
-   notice. It rates the codebase, not the release, and changes nothing above. The section says
-   whether the report is for the release commit.
+   notice, in the scan certificate's format: the score out of 4.0, Cejel's label (Verified,
+   Conditional, At risk or Unverified, exactly as the scan certificate prints them), the code and
+   process scores, and each criterion with its score and band. It rates the codebase, not the
+   release, and changes nothing above; the label appears nowhere else on the certificate. The
+   section says whether the report is for the release commit. With no report it says none was
+   given: hosted never reads the code, so the report comes from a Cejel scan run where the code is,
+   at the release commit.
 
 The terminal block prints the same four lists, the counts and the rating line. The same record and
 report give the same certificate, byte for byte.

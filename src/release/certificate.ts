@@ -14,6 +14,7 @@
 // same bytes. It imports only types and the rubric-version table, so a Worker can load it.
 
 import type { WitanReport } from '../witan/schemas.js';
+import { CERTIFICATE_CSS, PLAIN_FIRST_PAGE_CSS } from '../witan/certificate-css.js';
 import { PROSPECTIVE_RUBRIC_NOTICE, isProspectiveRubricVersion } from '../witan/rubric-version.js';
 import type { CarriedClaim, ClaimEntry, GateRow, RecordRow, ReleaseRecord } from './record.js';
 import { serializeReleaseRecord } from './record.js';
@@ -225,6 +226,8 @@ export function releaseFirstPageFixedSentences(): string[] {
     RECORD_NEXT_FALLBACK,
     RELEASE_FIRST_PAGE_LEAD,
     RELEASE_EMPTY_LIST,
+    RELEASE_NOT_COVERED,
+    RELEASE_FOLLOWS,
   ];
 }
 
@@ -246,6 +249,12 @@ export function releaseProducerNotice(producer: string): string {
 }
 
 // ---- HTML ---------------------------------------------------------------------------------------
+//
+// Cejel's certificate format: the same styles as the scan certificate (src/witan/certificate-css.ts),
+// the same "Read this first" box with its four lists, the Cejel mark, a meta table and side panel,
+// and sections as cards. Two differences the rulings require: the first page has no verdict line,
+// and the side panel in the header holds counts for the release, not a score. Cejel's codebase
+// rating, with its label, is in section 7 only.
 
 function escapeHtml(value: unknown): string {
   return String(value)
@@ -262,6 +271,18 @@ function jsonBlock(value: unknown): string {
   return `<pre class="json">${escapeHtml(JSON.stringify(value, null, 2))}</pre>`;
 }
 
+/** The scan certificate's status colours, for the release record's own words. */
+const STATUS_CHIP: Readonly<Record<string, string>> = {
+  pass: 'verified',
+  fail: 'critical',
+  unverifiable: 'insufficient_data',
+  context: 'info',
+};
+
+function statusChip(status: string): string {
+  return `<span class="status" data-status="${escapeHtml(STATUS_CHIP[status] ?? 'unverified')}">${escapeHtml(status)}</span>`;
+}
+
 function renderReasons(reasons: Reason[]): string {
   if (reasons.length === 0) return '<p class="muted">No reasons.</p>';
   return `<ul class="reasons">${reasons
@@ -276,32 +297,48 @@ function renderReasons(reasons: Reason[]): string {
     .join('')}</ul>`;
 }
 
-function renderList(items: readonly ReleaseListItem[]): string {
-  if (items.length === 0) return `<p class="muted">${escapeHtml(RELEASE_EMPTY_LIST)}</p>`;
-  return `<ul>${items
-    .map((i) => `<li><span class="area">${escapeHtml(i.area)}</span> <a href="#${escapeHtml(i.anchor)}">${escapeHtml(i.text)}</a></li>`)
-    .join('')}</ul>`;
+const PLAIN_LISTS = [
+  { key: 'holds', mark: '✓', heading: 'What holds' },
+  { key: 'wrong', mark: '✕', heading: 'What is wrong' },
+  { key: 'unknown', mark: '?', heading: 'What is not known' },
+  { key: 'next', mark: '→', heading: 'What to check next' },
+] as const;
+
+function renderPlainList(
+  list: (typeof PLAIN_LISTS)[number],
+  items: ReadonlyArray<{ area: string; text: string; anchor: string }>,
+): string {
+  const body =
+    items.length === 0
+      ? `<p class="plain-empty">${escapeHtml(RELEASE_EMPTY_LIST)}</p>`
+      : `<ul>${items
+          .map(
+            (i) =>
+              `<li><strong>${escapeHtml(i.area)}</strong> — ${escapeHtml(i.text)} <a href="#${escapeHtml(i.anchor)}">details</a></li>`,
+          )
+          .join('')}</ul>`;
+  return `<section class="plain-list plain-${list.key}" aria-labelledby="plain-${list.key}-heading"><h3 id="plain-${list.key}-heading"><span class="plain-mark" aria-hidden="true">${list.mark}</span> ${escapeHtml(list.heading)} <span class="plain-count">(${items.length})</span></h3>${body}</section>`;
 }
 
-function renderNextList(items: readonly ReleaseCheckNextItem[]): string {
-  if (items.length === 0) return `<p class="muted">${escapeHtml(RELEASE_EMPTY_LIST)}</p>`;
-  return `<ul>${items
-    .map((i) => `<li><span class="area">${escapeHtml(i.area)}</span> <a href="#${escapeHtml(i.anchor)}">${escapeHtml(i.text)}</a></li>`)
-    .join('')}</ul>`;
-}
+export const RELEASE_NOT_COVERED =
+  'What this record does not cover: the gate check reads the repository’s settings and history, and the claim check compares what each coding agent reported with the repository and its CI record. Neither runs the code, so this record does not show that the code works as intended or that it has no vulnerabilities.';
+export const RELEASE_FOLLOWS = 'The full certificate, with every row behind the lines above, follows below.';
 
-function renderFirstPage(page: ReleaseFirstPage): string {
-  return `<section class="first-page" aria-label="What this release record says">
-  <p class="lead">${escapeHtml(RELEASE_FIRST_PAGE_LEAD)}</p>
-  <h2>What holds (${page.holds.length})</h2>
-  ${renderList(page.holds)}
-  <h2>What is wrong (${page.wrong.length})</h2>
-  ${renderList(page.wrong)}
-  <h2>What is not known (${page.notKnown.length})</h2>
-  ${renderList(page.notKnown)}
-  <h2>What to check next (${page.checkNext.length})</h2>
-  ${renderNextList(page.checkNext)}
-</section>`;
+function renderFirstPage(record: ReleaseRecord, page: ReleaseFirstPage): string {
+  const lists = [page.holds, page.wrong, page.notKnown, page.checkNext];
+  return `<!-- cejel:first-page -->
+    <section class="plain-first-page" aria-labelledby="plain-first-page-heading">
+      <style>${PLAIN_FIRST_PAGE_CSS}</style>
+      <p class="eyebrow">Read this first</p>
+      <h2 class="plain-title" id="plain-first-page-heading">What this release record says for <code>${escapeHtml(record.repository)}</code> release <code>${escapeHtml(record.release.ref)}</code></h2>
+      <p class="plain-lead">${escapeHtml(RELEASE_FIRST_PAGE_LEAD)}</p>
+      <div class="plain-grid">
+        ${PLAIN_LISTS.map((list, i) => renderPlainList(list, lists[i] ?? [])).join('\n        ')}
+      </div>
+      <p class="plain-not-covered">${escapeHtml(RELEASE_NOT_COVERED)}</p>
+      <p class="plain-follows">${escapeHtml(RELEASE_FOLLOWS)}</p>
+    </section>
+    <!-- /cejel:first-page -->`;
 }
 
 function rangeLine(record: ReleaseRecord): string {
@@ -321,77 +358,104 @@ function rangeLine(record: ReleaseRecord): string {
   return `${from}${basis}${commits}, ${status}`;
 }
 
-function renderHeader(record: ReleaseRecord, sha256: string): string {
-  const inputs = [
-    `<li>Gate record <code>${escapeHtml(record.gate.name)}</code> (${escapeHtml(record.gate.format)}, ${record.gate.input === 'statement' ? 'in-toto Statement' : 'record'}), SHA-256 <code>${escapeHtml(record.gate.sha256)}</code></li>`,
-    ...allClaims(record).map(
-      (c) => `<li>Claim record <code>${escapeHtml(c.name)}</code>, SHA-256 <code>${escapeHtml(c.sha256)}</code></li>`,
-    ),
-  ];
-  return `<header class="hero">
-  <p class="eyebrow">Cejel release certificate</p>
-  <h1>${escapeHtml(record.repository)} <span class="release">release ${escapeHtml(record.release.ref)}</span></h1>
-  <dl class="meta">
-    <div><dt>Release commit</dt><dd><code>${escapeHtml(record.release.commitSha ?? 'not known')}</code></dd></div>
-    <div><dt>Range</dt><dd>${escapeHtml(rangeLine(record))}</dd></div>
-    <div><dt>Read at</dt><dd>${escapeHtml(record.readAt)}</dd></div>
-    ${record.producer === null ? '' : `<div><dt>Produced by</dt><dd>${escapeHtml(record.producer)} <span class="muted">(as the record names it)</span></dd></div>`}
-    <div><dt>Built by</dt><dd>${escapeHtml(`${record.tool.name} ${record.tool.version}`)}</dd></div>
-    <div><dt>Release record</dt><dd>${escapeHtml(record.format)}, SHA-256 <code>${escapeHtml(sha256)}</code></dd></div>
-    <div><dt>Inputs</dt><dd><ul class="inputs">${inputs.join('')}</ul></dd></div>
-  </dl>
-</header>`;
-}
-
 function allClaims(record: ReleaseRecord): CarriedClaim[] {
   const c = record.claim;
   return [...c.entries.flatMap((e) => e.records), ...c.outsideRange, ...c.otherRepository];
 }
 
+function renderHeader(record: ReleaseRecord, sha256: string): string {
+  const c = releaseCounts(record);
+  const inputs = [
+    `<li>Gate record <code>${escapeHtml(record.gate.name)}</code> (${escapeHtml(record.gate.format)}${record.gate.input === 'statement' ? ', in-toto Statement' : ''}), SHA-256 <code>${escapeHtml(record.gate.sha256)}</code></li>`,
+    ...allClaims(record).map((x) => `<li>Claim record <code>${escapeHtml(x.name)}</code>, SHA-256 <code>${escapeHtml(x.sha256)}</code></li>`),
+  ];
+  const merged = c.mergedPullRequests === null ? 'not known' : String(c.mergedPullRequests);
+  return `<header class="hero">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">C</span>
+        <span class="brand-name">Cejel</span>
+      </div>
+      <div class="hero-grid">
+        <section>
+          <p class="eyebrow">Release Certificate</p>
+          <h1>${escapeHtml(record.repository)}</h1>
+          <dl class="meta">
+            <div><dt>Release</dt><dd>${escapeHtml(record.release.ref)}</dd></div>
+            <div><dt>Commit</dt><dd><code>${escapeHtml(record.release.commitSha ?? 'not known')}</code></dd></div>
+            <div><dt>Range</dt><dd>${escapeHtml(rangeLine(record))}</dd></div>
+            <div><dt>Read at</dt><dd>${escapeHtml(record.readAt)}</dd></div>
+            ${record.producer === null ? '' : `<div><dt>Produced by</dt><dd>${escapeHtml(record.producer)} <span class="muted">(as the record names it)</span></dd></div>`}
+            <div><dt>Built by</dt><dd>${escapeHtml(`${record.tool.name} ${record.tool.version}`)}</dd></div>
+            <div><dt>Record</dt><dd>${escapeHtml(record.format)}, SHA-256 <code>${escapeHtml(sha256)}</code></dd></div>
+            <div><dt>Inputs</dt><dd><ul class="inputs">${inputs.join('')}</ul></dd></div>
+          </dl>
+        </section>
+        <aside class="score-panel release-panel" aria-label="This release in counts">
+          <div class="score-badge">This release</div>
+          <dl class="release-counts">
+            <div><dt>Gate rows</dt><dd>${c.gate.pass} pass · ${c.gate.fail} fail · ${c.gate.unverifiable} unverifiable · ${c.gate.context} context</dd></div>
+            <div><dt>Claim entries</dt><dd>${c.claim.pass} pass · ${c.claim.fail} fail · ${c.claim.unverifiable} unverifiable</dd></div>
+            <div><dt>Merged pull requests</dt><dd>${escapeHtml(merged)}${c.mergedPullRequests === null ? '' : `, ${c.withClaimRecord} with a claim record`}</dd></div>
+          </dl>
+          <div class="coverage-note">Counts, not a result. The four lists above say what holds and what does not; Cejel’s rating of the code is in section 7.</div>
+        </aside>
+      </div>
+    </header>`;
+}
+
+function card(id: string, heading: string, lead: string, inner: string): string {
+  return `<section class="release-section" id="${escapeHtml(id)}">
+      <h2>${escapeHtml(heading)}</h2>
+      ${lead ? `<p class="release-lead">${escapeHtml(lead)}</p>` : ''}
+      ${inner}
+    </section>`;
+}
+
 function renderGateRow(row: GateRow): string {
-  return `<article class="row status-${escapeHtml(row.status)}" id="${escapeHtml(releaseGateAnchor(row.id))}">
-  <h3><code>${escapeHtml(row.id)}</code> ${escapeHtml(gateTitle(row))} <span class="status">${escapeHtml(row.status)}</span></h3>
-  ${renderReasons(reasonsOf(row.reasons))}
-  ${stringsOf(row.context).length > 0 ? `<ul class="notes">${stringsOf(row.context).map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>` : ''}
-  <details><summary>The row as recorded</summary>${jsonBlock(row)}</details>
-</article>`;
+  const notes = stringsOf(row.context);
+  return `<article class="criterion" id="${escapeHtml(releaseGateAnchor(row.id))}">
+        <div class="criterion-top"><div><div class="criterion-id">${escapeHtml(row.id)}</div><h3>${escapeHtml(gateTitle(row))}</h3></div>${statusChip(row.status)}</div>
+        ${renderReasons(reasonsOf(row.reasons))}
+        ${notes.length > 0 ? `<ul class="notes">${notes.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>` : ''}
+        <details><summary>The row as recorded</summary>${jsonBlock(row)}</details>
+      </article>`;
 }
 
 function renderClaimRows(claims: unknown[]): string {
   if (claims.length === 0) return '<p class="muted">The record has no claim rows.</p>';
-  const cell = (v: unknown) => (v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v));
-  const rows = claims.map((c) => {
-    const o = (typeof c === 'object' && c !== null ? c : {}) as Record<string, unknown>;
-    return `<tr><td><code>${escapeHtml(cell(o.id))}</code></td><td>${escapeHtml(cell(o.declared))}</td><td>${escapeHtml(cell(o.observed))}</td><td>${escapeHtml(cell(o.verdict))}</td><td>${escapeHtml(cell(o.reason))}</td></tr>`;
+  const cell = (v: unknown) => (v === undefined || v === null ? '' : typeof v === 'string' ? v : JSON.stringify(v));
+  const rows = claims.map((x) => {
+    const o = (typeof x === 'object' && x !== null ? x : {}) as Record<string, unknown>;
+    const verdict = typeof o.verdict === 'string' ? o.verdict : '';
+    return `<tr><td><code>${escapeHtml(cell(o.id))}</code></td><td>${escapeHtml(cell(o.declared))}</td><td>${escapeHtml(cell(o.observed))}</td><td>${verdict ? statusChip(verdict) : ''}</td><td>${o.reason === undefined ? '' : `<code>${escapeHtml(cell(o.reason))}</code>`}</td></tr>`;
   });
-  return `<table class="claims"><thead><tr><th>Claim</th><th>Declared</th><th>Observed</th><th>Verdict</th><th>Reason</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+  return `<div class="scroll"><table class="claims"><thead><tr><th>Claim</th><th>Declared</th><th>Observed</th><th>Verdict</th><th>Reason</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
-function renderCarriedClaim(c: CarriedClaim): string {
-  const forge = c.forge ? ` on ${c.forge.host}` : '';
+function renderCarriedClaim(x: CarriedClaim): string {
+  const forge = x.forge ? ` on ${x.forge.host}` : '';
   return `<div class="claim-record">
-  <p><code>${escapeHtml(c.name)}</code>: ${escapeHtml(c.repository)}${escapeHtml(forge)} #${c.pullRequest}, head <code>${escapeHtml(short(c.headSha))}</code>, verdict <strong>${escapeHtml(c.verdict)}</strong>, SHA-256 <code>${escapeHtml(c.sha256)}</code></p>
-  ${renderClaimRows(c.claims)}
-</div>`;
+          <p><code>${escapeHtml(x.name)}</code>: ${escapeHtml(x.repository)}${escapeHtml(forge)} #${x.pullRequest}, head <code>${escapeHtml(short(x.headSha))}</code>, verdict ${statusChip(x.verdict)}, SHA-256 <code>${escapeHtml(x.sha256)}</code></p>
+          ${renderClaimRows(x.claims)}
+        </div>`;
 }
 
 function renderClaimEntry(e: ClaimEntry): string {
   const where = e.inRange === null ? ' (place in the release not known)' : '';
-  return `<article class="row status-${escapeHtml(e.status)}" id="${escapeHtml(releaseClaimAnchor(e.pullRequest))}">
-  <h3>Pull request #${e.pullRequest}${escapeHtml(where)} <span class="status">${escapeHtml(e.status)}</span></h3>
-  <p>Merge commit <code>${escapeHtml(e.mergeCommitSha ?? 'not known')}</code></p>
-  ${e.records.length === 0 ? '<p><strong>No claim record.</strong></p>' : ''}
-  ${e.reasons.length > 0 ? renderReasons(e.reasons) : ''}
-  ${e.records.map(renderCarriedClaim).join('')}
-</article>`;
+  return `<article class="criterion" id="${escapeHtml(releaseClaimAnchor(e.pullRequest))}">
+        <div class="criterion-top"><div><div class="criterion-id">merge ${escapeHtml(short(e.mergeCommitSha))}</div><h3>Pull request #${e.pullRequest}${escapeHtml(where)}</h3></div>${statusChip(e.status)}</div>
+        ${e.records.length === 0 ? '<p><strong>No claim record.</strong></p>' : ''}
+        ${e.reasons.length > 0 ? renderReasons(e.reasons) : ''}
+        ${e.records.map(renderCarriedClaim).join('')}
+      </article>`;
 }
 
 function renderRecordRow(row: RecordRow): string {
-  return `<article class="row status-${escapeHtml(row.status)}" id="${escapeHtml(releaseRecordRowAnchor(row.id))}">
-  <h3><code>${escapeHtml(row.id)}</code> <span class="status">${escapeHtml(row.status)}</span></h3>
-  ${renderReasons(row.reasons)}
-  ${row.context.length > 0 ? `<ul class="notes">${row.context.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>` : ''}
-</article>`;
+  return `<article class="criterion" id="${escapeHtml(releaseRecordRowAnchor(row.id))}">
+        <div class="criterion-top"><div><div class="criterion-id">release record</div><h3>${escapeHtml(row.id)}</h3></div>${statusChip(row.status)}</div>
+        ${renderReasons(row.reasons)}
+        ${row.context.length > 0 ? `<ul class="notes">${row.context.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>` : ''}
+      </article>`;
 }
 
 /** Context rows, agent merges that touched gate files first. */
@@ -402,39 +466,34 @@ function contextRows(record: ReleaseRecord): GateRow[] {
 
 function renderContext(record: ReleaseRecord): string {
   const rows = contextRows(record);
-  return `<section id="${RELEASE_ANCHOR_CONTEXT}">
-  <h2>3. Context: rows a person should read</h2>
-  <p>${escapeHtml(RELEASE_CONTEXT_LEAD)}</p>
-  ${
+  const inner =
     rows.length === 0
       ? '<p class="muted">No gate row is context.</p>'
-      : rows
-          .map(
-            (row) => `<article class="row status-context">
-  <h3><code>${escapeHtml(row.id)}</code> ${escapeHtml(gateTitle(row))}${row.id === 'agent_merges_touching_gates' ? ' <span class="status">agent merges that touched gate files</span>' : ''}</h3>
-  ${renderReasons(reasonsOf(row.reasons))}
-  ${stringsOf(row.context).length > 0 ? `<ul class="notes">${stringsOf(row.context).map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>` : ''}
-  ${row.details !== undefined ? `<details open><summary>Details as recorded</summary>${jsonBlock(row.details)}</details>` : ''}
-  <p><a href="#${escapeHtml(releaseGateAnchor(row.id))}">The row in the gate check section</a></p>
-</article>`,
-          )
-          .join('')
-  }
-</section>`;
+      : `<div class="criteria-list">${rows
+          .map((row) => {
+            const notes = stringsOf(row.context);
+            return `<article class="criterion">
+        <div class="criterion-top"><div><div class="criterion-id">${escapeHtml(row.id)}</div><h3>${escapeHtml(gateTitle(row))}</h3></div>${statusChip('context')}</div>
+        ${row.id === 'agent_merges_touching_gates' ? '<p class="status-explanation"><strong>Agent merges that touched gate files.</strong> Read who approved each one.</p>' : ''}
+        ${renderReasons(reasonsOf(row.reasons))}
+        ${notes.length > 0 ? `<ul class="notes">${notes.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>` : ''}
+        ${row.details !== undefined ? `<details open><summary>Details as recorded</summary>${jsonBlock(row.details)}</details>` : ''}
+        <p><a href="#${escapeHtml(releaseGateAnchor(row.id))}">The row in the gate check section</a></p>
+      </article>`;
+          })
+          .join('')}</div>`;
+  return card(RELEASE_ANCHOR_CONTEXT, '3. Context: rows a person should read', RELEASE_CONTEXT_LEAD, inner);
 }
 
 function renderLessons(record: ReleaseRecord): string {
   const row = record.gate.rows.find((r) => r.id === 'lessons_hold');
-  return `<section id="${RELEASE_ANCHOR_LESSONS}">
-  <h2>4. Lessons</h2>
-  ${
+  const inner =
     row === undefined
       ? '<p class="muted">The gate record has no lessons row.</p>'
-      : `<p>The gate record’s lessons row, <a href="#${escapeHtml(releaseGateAnchor(row.id))}"><code>${escapeHtml(row.id)}</code></a>: <strong>${escapeHtml(row.status)}</strong>.</p>
-  ${renderReasons(reasonsOf(row.reasons))}
-  ${row.details !== undefined ? `<h3>Each lesson, as recorded</h3>${jsonBlock(row.details)}` : '<p class="muted">The row records no per-lesson details.</p>'}`
-  }
-</section>`;
+      : `<p>The gate record’s lessons row, <a href="#${escapeHtml(releaseGateAnchor(row.id))}"><code>${escapeHtml(row.id)}</code></a>: ${statusChip(row.status)}</p>
+      ${renderReasons(reasonsOf(row.reasons))}
+      ${row.details !== undefined ? `<h3>Each lesson, as recorded</h3>${jsonBlock(row.details)}` : '<p class="muted">The row records no per-lesson details.</p>'}`;
+  return card(RELEASE_ANCHOR_LESSONS, '4. Lessons', '', inner);
 }
 
 function renderStandards(record: ReleaseRecord): string {
@@ -442,16 +501,17 @@ function renderStandards(record: ReleaseRecord): string {
     const mapped = RELEASE_STANDARDS_MAPPING[row.id] ?? [];
     const reqs =
       mapped.length === 0
-        ? escapeHtml(RELEASE_STANDARDS_UNMAPPED)
+        ? `<span class="muted">${escapeHtml(RELEASE_STANDARDS_UNMAPPED)}</span>`
         : `<ul>${mapped.map((m) => `<li><strong>${escapeHtml(m.requirement)}</strong>: ${escapeHtml(m.evidence)}</li>`).join('')}</ul>`;
-    return `<tr><td><code>${escapeHtml(row.id)}</code></td><td>${escapeHtml(row.status)}</td><td>${reqs}</td></tr>`;
+    return `<tr><td><code>${escapeHtml(row.id)}</code></td><td>${statusChip(row.status)}</td><td>${reqs}</td></tr>`;
   });
-  return `<section id="${RELEASE_ANCHOR_STANDARDS}">
-  <h2>5. Standards mapping: SLSA Source Track</h2>
-  <p>${escapeHtml(RELEASE_STANDARDS_NOTICE)}</p>
-  <p>Requirements as named on <a href="${SLSA_SOURCE_REQUIREMENTS_URL}">${SLSA_SOURCE_REQUIREMENTS_URL}</a>.</p>
-  <table class="standards"><colgroup><col style="width:26%"><col style="width:14%"><col style="width:60%"></colgroup><thead><tr><th>Gate check</th><th>Row in this release</th><th>Source Track requirement it gives evidence toward</th></tr></thead><tbody>${rows.join('')}</tbody></table>
-</section>`;
+  return card(
+    RELEASE_ANCHOR_STANDARDS,
+    '5. Standards mapping: SLSA Source Track',
+    RELEASE_STANDARDS_NOTICE,
+    `<p class="release-lead">Requirements as named on <a href="${SLSA_SOURCE_REQUIREMENTS_URL}">${SLSA_SOURCE_REQUIREMENTS_URL}</a>.</p>
+      <div class="scroll"><table class="standards"><colgroup><col style="width:26%"><col style="width:14%"><col style="width:60%"></colgroup><thead><tr><th>Gate check</th><th>Row in this release</th><th>Source Track requirement it gives evidence toward</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`,
+  );
 }
 
 export interface ReleaseCounts {
@@ -482,36 +542,74 @@ export function releaseCounts(record: ReleaseRecord): ReleaseCounts {
 
 function renderCounts(record: ReleaseRecord): string {
   const c = releaseCounts(record);
-  const tr = (label: string, value: string | number) => `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`;
-  return `<section id="${RELEASE_ANCHOR_COUNTS}">
-  <h2>6. Counts for this release</h2>
-  <table class="counts"><tbody>
-    ${tr('Gate rows: pass / fail / unverifiable / context', `${c.gate.pass} / ${c.gate.fail} / ${c.gate.unverifiable} / ${c.gate.context}`)}
-    ${tr('Claim entries: pass / fail / unverifiable', `${c.claim.pass} / ${c.claim.fail} / ${c.claim.unverifiable}`)}
-    ${tr('Release record rows: pass / fail / unverifiable', `${c.record.pass} / ${c.record.fail} / ${c.record.unverifiable}`)}
-    ${tr('Merged pull requests in the range', c.mergedPullRequests === null ? 'not known' : c.mergedPullRequests)}
-    ${tr('Of those, with a claim record', c.mergedPullRequests === null ? 'not known' : c.withClaimRecord)}
-    ${tr('Of those, with no claim record', c.mergedPullRequests === null ? 'not known' : c.withoutClaimRecord)}
-    ${tr('Claim records for pull requests outside the range', c.outsideRange)}
-    ${tr('Claim records for another repository', c.otherRepository)}
-  </tbody></table>
-</section>`;
+  const nk = (v: number) => (c.mergedPullRequests === null ? 'not known' : String(v));
+  const tr = (label: string, value: string | number) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`;
+  return card(
+    RELEASE_ANCHOR_COUNTS,
+    '6. Counts for this release',
+    '',
+    `<dl class="release-count-table">
+        ${tr('Gate rows: pass / fail / unverifiable / context', `${c.gate.pass} / ${c.gate.fail} / ${c.gate.unverifiable} / ${c.gate.context}`)}
+        ${tr('Claim entries: pass / fail / unverifiable', `${c.claim.pass} / ${c.claim.fail} / ${c.claim.unverifiable}`)}
+        ${tr('Release record rows: pass / fail / unverifiable', `${c.record.pass} / ${c.record.fail} / ${c.record.unverifiable}`)}
+        ${tr('Merged pull requests in the range', c.mergedPullRequests === null ? 'not known' : c.mergedPullRequests)}
+        ${tr('Of those, with a claim record', nk(c.withClaimRecord))}
+        ${tr('Of those, with no claim record', nk(c.withoutClaimRecord))}
+        ${tr('Claim records for pull requests outside the range', c.outsideRange)}
+        ${tr('Claim records for another repository', c.otherRepository)}
+      </dl>`,
+  );
 }
 
-/** The codebase rating as one line of plain text, or null when no report was given. */
+/**
+ * Cejel's labels for its scored verdicts, as its scan certificate prints them (src/witan/html.ts,
+ * renderReportVerdict). A test keeps the two the same. html.ts itself cannot be loaded in a Worker.
+ */
+export const RELEASE_RATING_LABELS: Readonly<Record<string, string>> = {
+  verified: 'Verified',
+  conditional: 'Conditional',
+  at_risk: 'At risk',
+  unverified: 'Unverified',
+};
+
+/** The codebase rating as one line of plain text, with Cejel's label, or null when no report was given. */
 export function releaseRatingLine(report: WitanReport | null | undefined): string | null {
   if (report === null || report === undefined) return null;
-  if (report.overallScore === null) return `No score: ${report.insufficientSourceReason ?? 'Cejel withheld the score.'}`;
-  return `${report.overallScore.toFixed(1)} out of 4.0, under rubric ${report.rubricVersion}`;
+  if (report.overallScore === null) {
+    return `No score: ${report.insufficientSourceReason ?? 'Cejel withheld the score.'}`;
+  }
+  return `${RELEASE_RATING_LABELS[report.verdict] ?? report.verdict}, ${report.overallScore.toFixed(1)} out of 4.0, under rubric ${report.rubricVersion}`;
+}
+
+const CRITERION_CATEGORIES = [
+  { key: 'code_trust', heading: 'Code trust' },
+  { key: 'process_trust', heading: 'Process trust' },
+] as const;
+
+function renderRatingCriteria(report: WitanReport): string {
+  return `<div class="trust-grid">${CRITERION_CATEGORIES.map(({ key, heading }) => {
+    const all = report.criteria.filter((x) => x.category === key);
+    const measured = all.filter((x) => x.status !== 'not_applicable');
+    const na = all.filter((x) => x.status === 'not_applicable');
+    return `<section class="criteria-column"><h2>${escapeHtml(heading)}</h2>
+        <div class="criteria-list">${measured
+          .map(
+            (x) => `<article class="criterion"><div class="criterion-top"><div><div class="criterion-id">${escapeHtml(x.id)}</div><h3>${escapeHtml(x.title)}</h3></div><span class="status" data-status="${escapeHtml(x.status)}">dimension band: ${escapeHtml(x.status)}</span></div><div class="criterion-score">${x.score.toFixed(1)} <span class="score-unit">/ 4.0</span></div></article>`,
+          )
+          .join('')}</div>
+        ${na.length > 0 ? `<div class="na-group"><p class="na-heading">Does not apply here (${na.length})</p><ul class="na-list">${na.map((x) => `<li><span class="na-id">${escapeHtml(x.id)}</span>${escapeHtml(x.title)}</li>`).join('')}</ul></div>` : ''}
+      </section>`;
+  }).join('')}</div>`;
 }
 
 function renderRating(record: ReleaseRecord, report: WitanReport | null | undefined): string {
   if (report === null || report === undefined) {
-    return `<section id="${RELEASE_ANCHOR_RATING}">
-  <h2>7. Codebase rating</h2>
-  <p>${escapeHtml(RELEASE_RATING_NOTICE)}</p>
-  <p class="muted">No Cejel report was given, so no codebase rating is shown.</p>
-</section>`;
+    return card(
+      RELEASE_ANCHOR_RATING,
+      '7. Codebase rating',
+      RELEASE_RATING_NOTICE,
+      '<p class="muted">No Cejel report was given, so no codebase rating is shown. Hosted never reads the code, so the rating comes from a Cejel scan run where the code is, at the release commit.</p>',
+    );
   }
   const head = report.repo.headSha ?? null;
   const release = record.release.commitSha;
@@ -523,76 +621,104 @@ function renderRating(record: ReleaseRecord, report: WitanReport | null | undefi
         : head === release || (head.length < release.length && release.startsWith(head))
           ? `The report rates the code at the release commit, ${release}.`
           : `The report rates the code at commit ${head}, not at the release commit ${release}, so it may not describe the code in this release.`;
-  return `<section id="${RELEASE_ANCHOR_RATING}">
-  <h2>7. Codebase rating</h2>
-  <p>${escapeHtml(RELEASE_RATING_NOTICE)}</p>
-  ${isProspectiveRubricVersion(report.rubricVersion) ? `<p class="notice">${escapeHtml(PROSPECTIVE_RUBRIC_NOTICE)}</p>` : ''}
-  <p class="rating">${escapeHtml(releaseRatingLine(report) ?? '')}</p>
-  <p>${escapeHtml(commitNote)}</p>
-  <p>The full rating, with its evidence, is in the certificate Cejel wrote with that report.</p>
-</section>`;
+  const scored = report.overallScore !== null;
+  const fmt = (v: number | null | undefined) => (typeof v === 'number' ? v.toFixed(1) : 'not measured');
+  const panel = scored
+    ? `<div class="score">${fmt(report.overallScore)}</div>
+          <div class="score-unit">/ 4.0 overall</div>
+          <div class="verdict">${escapeHtml(RELEASE_RATING_LABELS[report.verdict] ?? report.verdict)}</div>
+          <div class="subscores"><span>Code ${escapeHtml(fmt(report.codeTrustScore))}</span><span>Process ${escapeHtml(fmt(report.processTrustScore))}</span></div>`
+    : `<div class="verdict">No score</div>
+          <p class="insufficient-note">${escapeHtml(report.insufficientSourceReason ?? 'Cejel withheld the score.')}</p>`;
+  return card(
+    RELEASE_ANCHOR_RATING,
+    '7. Codebase rating',
+    RELEASE_RATING_NOTICE,
+    `<div class="hero-grid release-rating">
+        <section>
+          <dl class="meta">
+            <div><dt>Run</dt><dd>${escapeHtml(head === null ? 'commit not recorded' : head)}</dd></div>
+            <div><dt>CLI</dt><dd>${escapeHtml(report.toolVersion ? `Cejel ${report.toolVersion}` : 'Not recorded')}</dd></div>
+            <div><dt>Rubric</dt><dd>${escapeHtml(report.rubricVersion)}</dd></div>
+            ${isProspectiveRubricVersion(report.rubricVersion) ? `<div><dt>Calibration</dt><dd class="prospective-rubric-notice">${escapeHtml(PROSPECTIVE_RUBRIC_NOTICE)}</dd></div>` : ''}
+            <div><dt>Commit</dt><dd>${escapeHtml(commitNote)}</dd></div>
+          </dl>
+        </section>
+        <aside class="score-panel" aria-label="Codebase rating">
+          <div class="score-badge">Codebase</div>
+          ${panel}
+          <div class="coverage-note">The code, not the release. This rating changes nothing in the lists above.</div>
+        </aside>
+      </div>
+      ${scored || report.criteria.length > 0 ? renderRatingCriteria(report) : ''}
+      <p class="release-lead">The full rating, with the evidence behind every criterion, is in the certificate Cejel wrote with that report.</p>`,
+  );
 }
 
-const CSS = `
-body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#17202a;background:#f6f7f9;margin:0}
-.certificate{max-width:980px;margin:0 auto;padding:32px 24px;background:#fff}
-h1{font-size:26px;margin:4px 0 12px}h1 .release{font-weight:500;color:#45505c}
-h2{font-size:19px;margin:28px 0 8px;border-bottom:1px solid #dde1e6;padding-bottom:4px}h3{font-size:15px;margin:12px 0 6px}
-.eyebrow{text-transform:uppercase;letter-spacing:.08em;font-size:12px;color:#5b6773;margin:0}
-.meta div{display:grid;grid-template-columns:150px 1fr;gap:8px;margin:2px 0}.meta dt{color:#5b6773}.meta dd{margin:0}
-.first-page{border:1px solid #dde1e6;border-radius:8px;padding:8px 20px 16px;margin:20px 0}
-.first-page .lead{color:#45505c}.area{display:inline-block;min-width:110px;font-size:12px;color:#5b6773}
-.muted{color:#6b7680}.row{border-left:4px solid #c9ced4;padding:4px 12px;margin:10px 0}
-.status-pass{border-color:#2e7d4f}.status-fail{border-color:#b3261e}.status-unverifiable{border-color:#b26a00}.status-context{border-color:#4a5c9e}
-.status{font-size:12px;font-weight:600;color:#45505c;margin-left:6px}
-table{border-collapse:collapse;width:100%;margin:8px 0;table-layout:fixed}th,td{border:1px solid #dde1e6;padding:4px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}code{overflow-wrap:anywhere}
-pre.json{background:#f3f4f6;padding:8px;overflow:auto;font-size:12px}code{font-size:13px}
-.notice{background:#fff4e5;padding:8px}.rating{font-size:17px;font-weight:600}
-footer{margin-top:32px;color:#5b6773;font-size:13px}
+/** Styles the release certificate adds to Cejel's own, using Cejel's colours. */
+const RELEASE_CSS = `
+.release-section { margin-top: 28px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); padding: 22px; }
+.release-section > .criterion, .release-section .criteria-list + .criteria-list { margin-top: 12px; }
+.release-section > article.criterion + article.criterion { margin-top: 12px; }
+.release-lead, .muted { color: var(--muted); }
+.release-section h3 { margin-top: 0; }
+.release-section > h3 { margin: 22px 0 10px; }
+.release-section .reasons, .release-section .notes { margin-top: 10px; font-size: 13px; }
+.release-section details { margin-top: 10px; }
+.release-section summary { font-size: 13px; color: var(--faint); }
+pre.json { margin: 8px 0 0; padding: 12px; border-radius: 6px; background: var(--steel); color: var(--muted); font-family: var(--mono); font-size: 12px; overflow: auto; }
+.scroll { overflow-x: auto; }
+.release-section table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; table-layout: fixed; }
+.release-section th, .release-section td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.release-section th { color: var(--faint); font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; font-weight: 400; }
+.claim-record { margin-top: 12px; }
+.release-panel dl { display: grid; gap: 12px; margin: 0 0 14px; }
+.release-panel dd { color: var(--text); font-family: var(--mono); font-size: 13px; margin-top: 4px; }
+.release-count-table { display: grid; gap: 10px; margin: 0; }
+.release-count-table div { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 18px; border-top: 1px solid var(--line); padding-top: 10px; }
+.release-count-table dd { color: var(--text); font-family: var(--mono); }
+.release-rating { margin-top: 8px; align-items: start; }
+.release-section .trust-grid + .release-lead { margin-top: 18px; }
+.inputs { padding-left: 18px; }
+.inputs li { margin: 4px 0; }
+footer.release-footer { margin-top: 32px; color: var(--faint); font-size: 13px; }
 `;
 
 /**
- * The release certificate as one self-contained HTML page. Deterministic: the same record and report
- * give the same bytes. It carries no overall verdict line.
+ * The release certificate as one self-contained HTML page, in Cejel's certificate format.
+ * Deterministic: the same record and report give the same bytes. It carries no overall verdict line.
  */
 export function renderReleaseCertificate(record: ReleaseRecord, options: ReleaseCertificateOptions = {}): string {
   const { sha256 } = serializeReleaseRecord(record);
   const page = buildReleaseFirstPage(record);
   const c = record.claim;
+  const claimInner = `<div class="criteria-list">${c.entries.length === 0 ? `<p class="muted">${c.pullRequests === null ? 'The range was not read, and no claim record for this repository was given.' : 'No pull request was merged in the range.'}</p>` : c.entries.map(renderClaimEntry).join('\n')}</div>
+      ${c.outsideRange.length > 0 ? `<h3>Claim records for pull requests outside the range</h3><p class="release-lead">Carried unchanged; they change nothing above.</p>${c.outsideRange.map(renderCarriedClaim).join('')}` : ''}
+      ${c.otherRepository.length > 0 ? `<h3>Claim records for another repository or forge</h3><p class="release-lead">Carried unchanged; they say nothing about this repository’s pull requests.</p>${c.otherRepository.map(renderCarriedClaim).join('')}` : ''}
+      <h3>The release record’s own rows</h3>
+      <div class="criteria-list">${record.rows.map(renderRecordRow).join('\n')}</div>`;
   return `<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="cejel-release-certificate-format" content="${escapeHtml(record.format)}">
-<title>Cejel release certificate - ${escapeHtml(record.repository)} ${escapeHtml(record.release.ref)}</title>
-<style>${CSS}</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="cejel-release-certificate-format" content="${escapeHtml(record.format)}">
+  <title>Cejel Release Certificate - ${escapeHtml(record.repository)} ${escapeHtml(record.release.ref)}</title>
+  <style>${CERTIFICATE_CSS}${RELEASE_CSS}</style>
 </head>
 <body>
-<main class="certificate">
-${renderHeader(record, sha256)}
-${renderFirstPage(page)}
-<section id="release-gate">
-  <h2>1. Gate check</h2>
-  <p>Every row of the gate record, unchanged, with its reasons.</p>
-  ${record.gate.rows.map(renderGateRow).join('\n')}
-</section>
-<section id="release-claim">
-  <h2>2. Claim check</h2>
-  <p>One entry for each merged pull request in the range, and for each claim record whose place in the release is not known.</p>
-  ${c.entries.length === 0 ? `<p class="muted">${c.pullRequests === null ? 'The range was not read, and no claim record for this repository was given.' : 'No pull request was merged in the range.'}</p>` : c.entries.map(renderClaimEntry).join('\n')}
-  ${c.outsideRange.length > 0 ? `<h3>Claim records for pull requests outside the range</h3><p>Carried unchanged; they change nothing above.</p>${c.outsideRange.map(renderCarriedClaim).join('')}` : ''}
-  ${c.otherRepository.length > 0 ? `<h3>Claim records for another repository or forge</h3><p>Carried unchanged; they say nothing about this repository’s pull requests.</p>${c.otherRepository.map(renderCarriedClaim).join('')}` : ''}
-  <h3>The release record’s own rows</h3>
-  ${record.rows.map(renderRecordRow).join('\n')}
-</section>
-${renderContext(record)}
-${renderLessons(record)}
-${renderStandards(record)}
-${renderCounts(record)}
-${renderRating(record, options.report)}
-<footer><p>${escapeHtml(record.producer === null ? RELEASE_UNSIGNED_NOTICE : releaseProducerNotice(record.producer))}</p></footer>
-</main>
+  <main class="certificate">
+    ${renderFirstPage(record, page)}
+    ${renderHeader(record, sha256)}
+    ${card('release-gate', '1. Gate check (Darz)', 'Every row of the gate record, unchanged, with its reasons.', `<div class="criteria-list">${record.gate.rows.map(renderGateRow).join('\n')}</div>`)}
+    ${card('release-claim', '2. Claim check (Dunstan)', 'One entry for each merged pull request in the range, and for each claim record whose place in the release is not known.', claimInner)}
+    ${renderContext(record)}
+    ${renderLessons(record)}
+    ${renderStandards(record)}
+    ${renderCounts(record)}
+    ${renderRating(record, options.report)}
+    <footer class="release-footer"><p>${escapeHtml(record.producer === null ? RELEASE_UNSIGNED_NOTICE : releaseProducerNotice(record.producer))}</p></footer>
+  </main>
 </body>
 </html>
 `;
