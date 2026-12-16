@@ -21,7 +21,7 @@ import { refuseSymlinkedOutputs, writeOutputFiles } from '../output-files.js';
 import { renderReleaseCertificate, renderReleaseTerminal } from './certificate.js';
 import { ReleaseInputError } from './errors.js';
 import { DEFAULT_API_URL } from './github-client.js';
-import { type ReleaseRange, parseReleaseRange } from './range.js';
+import { type ReleaseRangeFile, readReleaseRangeFile } from './range.js';
 import { type ReleaseReportInput, readCejelReport } from './report-input.js';
 import {
   type ClaimInput,
@@ -216,7 +216,7 @@ function parseInput<T>(flag: string, path: string, parse: (bytes: Uint8Array, na
 }
 
 /** A range given as a file must be the range of this repository and these refs. */
-function checkRange(range: ReleaseRange, a: AttestArgs): void {
+function checkRange({ range }: ReleaseRangeFile, a: AttestArgs): void {
   if (range.repository.toLowerCase() !== a.repo.toLowerCase()) {
     throw new UsageError(`--range is for ${range.repository}, not ${a.repo}`);
   }
@@ -233,12 +233,12 @@ function checkRange(range: ReleaseRange, a: AttestArgs): void {
 interface AttestInputs {
   gate: GateInput;
   claims: ClaimInput[];
-  range: ReleaseRange | null;
+  range: ReleaseRangeFile | null;
   report: ReleaseReportInput | null;
 }
 
 function readAttestInputs(a: AttestArgs): AttestInputs {
-  const range = a.range === null ? null : parseInput('--range', a.range, parseReleaseRange);
+  const range = a.range === null ? null : parseInput('--range', a.range, readReleaseRangeFile);
   if (range !== null) checkRange(range, a);
   return {
     gate: parseInput('--gate', a.gate, parseGateRecord),
@@ -254,14 +254,29 @@ const EXIT_MEANING: Readonly<Record<number, string>> = {
   2: 'none failed, but a row or entry could not be checked, or a merged pull request has no claim record',
 };
 
-/** A note when the record was built by another cejel version than this one: the certificate may then differ. */
+/** A version npm can install as given: semver, nothing a shell would read as more than one word. */
+const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
+/** A path as one POSIX shell word. */
+function shellWord(value: string): string {
+  return /^[A-Za-z0-9_./:@%+=-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/** Text from a record, printed on the terminal: control characters shown as `?`. */
+const printable = (value: string): string => value.replace(/[\x00-\x1f\x7f-\x9f]/g, '?');
+
+/**
+ * A note when the record was built by another cejel version than this one: the certificate may then
+ * differ. The command for the same bytes is printed only when the record's version is plain semver,
+ * since the record may come from someone else; the paths are quoted as shell words.
+ */
 function versionNote(record: ReleaseRecord, version: string, a: RerenderArgs): string | null {
   if (record.tool.name === 'cejel' && record.tool.version === version) return null;
   const same =
-    record.tool.name === 'cejel'
-      ? ` For the same bytes, run: npx @cejel/cejel@${record.tool.version} attest --record ${a.record}${a.report === null ? '' : ` --report ${a.report}`} --out ${a.out}`
+    record.tool.name === 'cejel' && SEMVER.test(record.tool.version)
+      ? ` For the same bytes, run: npx @cejel/cejel@${record.tool.version} attest --record ${shellWord(a.record)}${a.report === null ? '' : ` --report ${shellWord(a.report)}`} --out ${shellWord(a.out)}`
       : '';
-  return `cejel attest: this record was built by ${record.tool.name} ${record.tool.version}; this is cejel ${version}. The certificate is made by the version that renders it, so it may differ from the one made with the record.${same}\n`;
+  return `cejel attest: this record was built by ${printable(record.tool.name)} ${printable(record.tool.version)}; this is cejel ${version}. The certificate is made by the version that renders it, so it may differ from the one made with the record.${same}\n`;
 }
 
 /** Read the inputs and build or read the record. Throws UsageError for anything given wrong. */
@@ -289,7 +304,8 @@ function prepare(a: AttestArgs | RerenderArgs, io: AttestIo): { record: ReleaseR
     tool: { name: 'cejel', version: io.version },
     release: a.release,
     previous: a.previous,
-    range: inputs.range,
+    range: inputs.range === null ? null : inputs.range.range,
+    rangeSource: inputs.range === null ? null : { name: inputs.range.name, sha256: inputs.range.sha256 },
     gate: inputs.gate,
     claims: inputs.claims,
     report: inputs.report,

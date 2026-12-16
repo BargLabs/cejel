@@ -115,6 +115,11 @@ export interface ReleaseRecordInputs {
   previous: string | null;
   /** The release range as read from GitHub, or null when none was given. */
   range: ReleaseRange | null;
+  /**
+   * The file the range was read from, by its name and the SHA-256 of its bytes (readReleaseRangeFile
+   * gives both); null or absent when the range was not given as a file. Only with a range.
+   */
+  rangeSource?: { name: string; sha256: string } | null;
   gate: GateInput;
   claims: ClaimInput[];
   /**
@@ -140,6 +145,11 @@ export interface CarriedClaim {
 export interface ClaimEntry {
   pullRequest: number;
   mergeCommitSha: string | null;
+  /**
+   * The head commit GitHub merged, as the range lists it; null when the range does not list the
+   * pull request or lists no head commit. Only a claim record made at this head gives a verdict.
+   */
+  headSha: string | null;
   /** true when the range lists the pull request; null when the range was not read in full and it does not. */
   inRange: true | null;
   status: Verdict;
@@ -168,6 +178,8 @@ export interface ReleaseRecord {
   range: {
     /** false when no range was given: which pull requests were merged is then not known. */
     given: boolean;
+    /** The range file, by name and SHA-256, when the range was given as one; null otherwise. */
+    source: { name: string; sha256: string } | null;
     status: ReleaseRange['status'];
     basis: ReleaseRange['basis'];
     previous: ReleaseRange['previous'];
@@ -318,12 +330,82 @@ function worst(records: CarriedClaim[]): Verdict {
   return 'pass';
 }
 
-function entry(pullRequest: number, mergeCommitSha: string | null, inRange: true | null, records: CarriedClaim[]): ClaimEntry {
+/**
+ * A claim record is joined to a merged pull request on the head commit it checked, never on the
+ * pull request number alone: a record made at an earlier head says nothing about the code that was
+ * merged. Only records at the merged head give a verdict; the others are carried and named in a
+ * reason. When the merged head is not known, no record gives one.
+ */
+function entry(
+  pullRequest: number,
+  mergeCommitSha: string | null,
+  headSha: string | null,
+  inRange: true | null,
+  records: CarriedClaim[],
+): ClaimEntry {
   const sorted = [...records].sort(byRecord);
+  const base = { pullRequest, mergeCommitSha, headSha, inRange };
   if (sorted.length === 0) {
-    return { pullRequest, mergeCommitSha, inRange, status: 'unverifiable', reasons: [releaseReason('no_claim_record')], records: [] };
+    return { ...base, status: 'unverifiable', reasons: [releaseReason('no_claim_record')], records: [] };
   }
-  return { pullRequest, mergeCommitSha, inRange, status: worst(sorted), reasons: [], records: sorted };
+  if (headSha === null) {
+    return { ...base, status: 'unverifiable', reasons: [releaseReason('merged_head_not_known')], records: sorted };
+  }
+  const merged = headSha.toLowerCase();
+  const atHead = sorted.filter((r) => r.headSha.toLowerCase() === merged);
+  const stale = sorted.filter((r) => r.headSha.toLowerCase() !== merged);
+  const reasons =
+    stale.length === 0 ? [] : [releaseReason('claim_record_not_at_merged_head', stale.map((r) => `${r.name} (head ${r.headSha})`))];
+  return { ...base, status: atHead.length === 0 ? 'unverifiable' : worst(atHead), reasons, records: sorted };
+}
+
+/** The record's own four rows, from what the record holds. The builder and the reader both use this. */
+function ownRows(o: {
+  repository: string;
+  gate: { repository: string; commitSha: string | null };
+  releaseSha: string | null;
+  given: boolean;
+  rangeStatus: ReleaseRange['status'];
+  failures: RangeFailure[];
+  otherRepository: CarriedClaim[];
+  claimCount: number;
+}): RecordRow[] {
+  const failed = o.failures.map((f) => f.endpoint);
+  const rangeReasons: Reason[] = [];
+  if (!o.given) {
+    rangeReasons.push(releaseReason('release_range_not_given'));
+  } else if (o.rangeStatus !== 'read') {
+    rangeReasons.push(releaseReason('release_range_unreadable', failed));
+    const limited = o.failures.filter((f) => f.errorKind === 'rate_limited').map((f) => f.endpoint);
+    if (limited.length > 0) rangeReasons.push(releaseReason('rate_limited', limited));
+  }
+  return [
+    row(
+      'gate_record_repository',
+      sameRepository(o.gate.repository, o.repository) ? [] : [releaseReason('gate_record_other_repository', [o.gate.repository])],
+    ),
+    row(
+      'gate_record_commit',
+      o.releaseSha === null
+        ? [o.given ? releaseReason('release_range_unreadable', failed) : releaseReason('release_range_not_given')]
+        : o.gate.commitSha === o.releaseSha
+          ? []
+          : [releaseReason('gate_record_not_at_release_commit', [o.gate.commitSha ?? 'null'])],
+    ),
+    row(
+      'claim_records_repository',
+      o.otherRepository.length === 0
+        ? []
+        : [
+            releaseReason(
+              'claim_record_other_repository',
+              o.otherRepository.map((c) => `${c.forge ? `${c.forge.host}/` : ''}${c.repository}#${c.pullRequest}`),
+            ),
+          ],
+      o.claimCount === 0 ? ['No claim record was given.'] : [],
+    ),
+    row('release_range', rangeReasons),
+  ];
 }
 
 function row(id: RecordRowId, reasons: Reason[], context: string[] = []): RecordRow {
@@ -374,6 +456,10 @@ export function buildReleaseRecord(inputs: ReleaseRecordInputs): ReleaseRecord {
   }
   const given = inputs.range !== null;
   const range = inputs.range ?? rangeNotGiven(inputs);
+  const rangeSource = inputs.rangeSource ?? null;
+  if (rangeSource !== null && (!given || rangeSource.name.length === 0 || !SHA256_HEX.test(rangeSource.sha256))) {
+    throw new ReleaseInputError('rangeSource must come with a range, with a name and the SHA-256 of its bytes, as readReleaseRangeFile gives them');
+  }
 
   // The same file given twice is one record.
   const unique = new Map<string, ClaimInput>();
@@ -394,13 +480,13 @@ export function buildReleaseRecord(inputs: ReleaseRecordInputs): ReleaseRecord {
   for (const pr of range.pullRequests) {
     if (listed.has(pr.number)) continue;
     listed.add(pr.number);
-    entries.push(entry(pr.number, pr.mergeCommitSha, true, byNumber.get(pr.number) ?? []));
+    entries.push(entry(pr.number, pr.mergeCommitSha, pr.headSha, true, byNumber.get(pr.number) ?? []));
   }
   const outsideRange: CarriedClaim[] = [];
   for (const [n, records] of byNumber) {
     if (listed.has(n)) continue;
     if (complete) outsideRange.push(...records);
-    else entries.push(entry(n, null, null, records));
+    else entries.push(entry(n, null, null, null, records));
   }
   entries.sort((a, b) => a.pullRequest - b.pullRequest);
   outsideRange.sort((a, b) => a.pullRequest - b.pullRequest || byRecord(a, b));
@@ -408,43 +494,16 @@ export function buildReleaseRecord(inputs: ReleaseRecordInputs): ReleaseRecord {
     .map(carried)
     .sort((a, b) => byString(a.repository, b.repository) || a.pullRequest - b.pullRequest || byRecord(a, b));
 
-  const failed = range.failures.map((f) => f.endpoint);
-  const rangeReasons: Reason[] = [];
-  if (!given) {
-    rangeReasons.push(releaseReason('release_range_not_given'));
-  } else if (range.status !== 'read') {
-    rangeReasons.push(releaseReason('release_range_unreadable', failed));
-    const limited = range.failures.filter((f) => f.errorKind === 'rate_limited').map((f) => f.endpoint);
-    if (limited.length > 0) rangeReasons.push(releaseReason('rate_limited', limited));
-  }
-  const releaseSha = range.release.commitSha;
-  const rows: RecordRow[] = [
-    row(
-      'gate_record_repository',
-      sameRepository(gate.repository, repository) ? [] : [releaseReason('gate_record_other_repository', [gate.repository])],
-    ),
-    row(
-      'gate_record_commit',
-      releaseSha === null
-        ? [given ? releaseReason('release_range_unreadable', failed) : releaseReason('release_range_not_given')]
-        : gate.commitSha === releaseSha
-          ? []
-          : [releaseReason('gate_record_not_at_release_commit', [gate.commitSha ?? 'null'])],
-    ),
-    row(
-      'claim_records_repository',
-      otherRepository.length === 0
-        ? []
-        : [
-            releaseReason(
-              'claim_record_other_repository',
-              otherRepository.map((c) => `${c.forge ? `${c.forge.host}/` : ''}${c.repository}#${c.pullRequest}`),
-            ),
-          ],
-      claims.length === 0 ? ['No claim record was given.'] : [],
-    ),
-    row('release_range', rangeReasons),
-  ];
+  const rows = ownRows({
+    repository,
+    gate,
+    releaseSha: range.release.commitSha,
+    given,
+    rangeStatus: range.status,
+    failures: range.failures,
+    otherRepository,
+    claimCount: claims.length,
+  });
 
   const countGate = (s: GateStatus) => gate.rows.filter((r) => r.status === s).length;
   const count = (list: Array<{ status: Verdict }>, s: Verdict) => list.filter((x) => x.status === s).length;
@@ -466,6 +525,7 @@ export function buildReleaseRecord(inputs: ReleaseRecordInputs): ReleaseRecord {
     release: { ...range.release },
     range: {
       given,
+      source: rangeSource === null ? null : { name: rangeSource.name, sha256: rangeSource.sha256 },
       status: range.status,
       basis: range.basis,
       previous: range.previous === null ? null : { ...range.previous },
@@ -522,6 +582,7 @@ export function webUrlFor(apiUrl: string): string | null {
  * - the release commit, by `gitCommit`, named `git+<web URL>/<owner>/<repo>`; left out when the
  *   release commit is not known, or when the web URL behind the API URL cannot be told;
  * - the gate record input, by the SHA-256 of its bytes;
+ * - the release range file, when the range was given as one, by the SHA-256 of its bytes;
  * - each claim record input, by the SHA-256 of its bytes, in order of digest;
  * - Cejel's report, when one was given, by the SHA-256 of its bytes.
  *
@@ -535,6 +596,7 @@ export function buildReleaseStatement(record: ReleaseRecord): ReleaseRecordState
     subject.push({ name: `git+${web}/${record.repository}`, digest: { gitCommit: record.release.commitSha } });
   }
   subject.push({ name: record.gate.name, digest: { sha256: record.gate.sha256 } });
+  if (record.range.source !== null) subject.push({ name: record.range.source.name, digest: { sha256: record.range.source.sha256 } });
   const c = record.claim;
   const claims = [...c.entries.flatMap((e) => e.records), ...c.outsideRange, ...c.otherRepository].sort(byRecord);
   for (const r of claims) subject.push({ name: r.name, digest: { sha256: r.sha256 } });
@@ -580,6 +642,7 @@ const releaseRecordSchema = z
     range: z
       .object({
         given: z.boolean(),
+        source: z.object({ name: z.string().min(1), sha256: z.string().regex(SHA256_HEX) }).strict().nullable(),
         status: z.enum(['read', 'incomplete', 'unread']),
         basis: z.enum(['previous_flag', 'nearest_earlier_tag', 'release_commit_only']).nullable(),
         previous: refSchema.nullable(),
@@ -621,6 +684,7 @@ const releaseRecordSchema = z
             .object({
               pullRequest: z.number().int(),
               mergeCommitSha: z.string().nullable(),
+              headSha: z.string().nullable(),
               inRange: z.literal(true).nullable(),
               status: verdictSchema,
               reasons: z.array(reasonSchema),
@@ -681,7 +745,7 @@ export function parseReleaseRecord(bytes: Uint8Array, name: string): ReleaseReco
     if (r.status !== (r.reasons.length === 0 ? 'pass' : 'unverifiable')) throw inconsistent(`row ${r.id} has the wrong status for its reasons`);
   }
   for (const e of record.claim.entries) {
-    const expected = entry(e.pullRequest, e.mergeCommitSha, e.inRange, e.records);
+    const expected = entry(e.pullRequest, e.mergeCommitSha, e.headSha, e.inRange, e.records);
     if (canonicalize(expected) !== canonicalize(e)) throw inconsistent(`the entry for pull request #${e.pullRequest} does not follow from its claim records`);
   }
   const countGate = (s: GateStatus) => record.gate.rows.filter((r) => r.status === s).length;
@@ -694,5 +758,56 @@ export function parseReleaseRecord(bytes: Uint8Array, name: string): ReleaseReco
   const summary = { ...counts, result: releaseResult(counts) };
   if (canonicalize(summary) !== canonicalize(record.summary)) throw inconsistent('its counts or result do not follow from its rows and entries');
   if (record.exitCode !== RELEASE_RESULT_EXIT_CODES[summary.result]) throw inconsistent('its exit code is not the one for its result');
+
+  // Build the record again from what it holds, by the same rules, and compare the bytes. This
+  // recomputes the own rows from the gate record, the release commit and the range (not only their
+  // status from their reasons), places every claim record (entry, outside the range or another
+  // repository), and checks pullRequests, sorting and duplicates. What it cannot recheck: which
+  // pull requests the range listed, since the record carries them only as its entries; the range
+  // file's SHA-256 (range.source) names the file that can settle it.
+  const listedEntries = record.claim.entries.filter((e) => e.inRange === true);
+  for (const e of listedEntries) {
+    if (e.mergeCommitSha === null) throw inconsistent(`the entry for pull request #${e.pullRequest} is in the range but names no merge commit`);
+  }
+  const range: ReleaseRange | null = record.range.given
+    ? {
+        repository: record.repository,
+        release: { ...record.release },
+        previous: record.range.previous === null ? null : { ...record.range.previous },
+        basis: record.range.basis,
+        status: record.range.status,
+        commits: record.range.commits === null ? null : [...record.range.commits],
+        pullRequests: listedEntries.map((e) => ({
+          number: e.pullRequest,
+          mergeCommitSha: e.mergeCommitSha as string,
+          headSha: e.headSha,
+          mergedAt: '',
+        })),
+        failures: record.range.failures.map((f) => ({ ...f })),
+        reads: record.range.reads.map((r) => ({ ...r })),
+      }
+    : null;
+  const toInput = (c: CarriedClaim): ClaimInput => ({ ...c, forge: c.forge === undefined ? null : { ...c.forge } });
+  let rebuilt: ReleaseRecord;
+  try {
+    rebuilt = buildReleaseRecord({
+      repository: record.repository,
+      apiUrl: record.apiUrl,
+      readAt: record.readAt,
+      tool: { ...record.tool },
+      producer: record.producer,
+      release: record.release.ref,
+      previous: record.range.previous === null ? null : record.range.previous.ref,
+      range,
+      rangeSource: record.range.source,
+      gate: record.gate,
+      claims: [...record.claim.entries.flatMap((e) => e.records), ...record.claim.outsideRange, ...record.claim.otherRepository].map(toInput),
+      report: record.report,
+    });
+  } catch (e) {
+    if (e instanceof ReleaseInputError) throw inconsistent(e.message);
+    throw e;
+  }
+  if (canonicalize(rebuilt) !== text) throw inconsistent('it is not the record its own contents build by the rules that made it');
   return record;
 }

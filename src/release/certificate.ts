@@ -177,7 +177,7 @@ export function buildReleaseFirstPage(record: ReleaseRecord): ReleaseFirstPage {
     const pr = `Pull request #${e.pullRequest}`;
     const where = e.inRange === null ? ' (its place in the release is not known, because the range was not read in full)' : '';
     if (e.status === 'pass') {
-      holds.push({ id, area: 'Claim check', text: `${pr}${where}: every claim record given for it passed.`, anchor });
+      holds.push({ id, area: 'Claim check', text: `${pr}${where}: every claim record given for the head commit that was merged passed.`, anchor });
     } else if (e.status === 'fail') {
       wrong.push({ id, area: 'Claim check', text: `${pr}${where}: a claim record for it failed.`, anchor });
       checkNext.push({ id: `next/${id}`, for: id, area: 'Claim check', text: `Read the failing claim rows for pull request #${e.pullRequest} below.`, anchor });
@@ -193,6 +193,34 @@ export function buildReleaseFirstPage(record: ReleaseRecord): ReleaseFirstPage {
         for: id,
         area: 'Claim check',
         text: `Run the claim check on pull request #${e.pullRequest} and give its record.`,
+        anchor,
+      });
+    } else if (e.reasons.some((r) => r.code === 'merged_head_not_known')) {
+      notKnown.push({
+        id,
+        area: 'Claim check',
+        text: `${pr}${where}: the head commit that was merged is not known, so no claim record could be matched to the merged code.`,
+        anchor,
+      });
+      checkNext.push({
+        id: `next/${id}`,
+        for: id,
+        area: 'Claim check',
+        text: `Give a release range read in full, so the head commit merged for pull request #${e.pullRequest} is known.`,
+        anchor,
+      });
+    } else if (e.records.length > 0 && e.records.every((r) => e.headSha === null || r.headSha.toLowerCase() !== e.headSha.toLowerCase())) {
+      notKnown.push({
+        id,
+        area: 'Claim check',
+        text: `${pr}${where}: no claim record given for it was made at the head commit that was merged, so the merged code is unchecked.`,
+        anchor,
+      });
+      checkNext.push({
+        id: `next/${id}`,
+        for: id,
+        area: 'Claim check',
+        text: `Run the claim check on pull request #${e.pullRequest} at the head commit that was merged, ${short(e.headSha)}, and give its record.`,
         anchor,
       });
     } else {
@@ -388,6 +416,9 @@ function renderHeader(record: ReleaseRecord, sha256: string): string {
   const c = releaseCounts(record);
   const inputs = [
     `<li>Gate record <code>${escapeHtml(record.gate.name)}</code> (${escapeHtml(record.gate.format)}${record.gate.input === 'statement' ? ', in-toto Statement' : ''}), SHA-256 <code>${escapeHtml(record.gate.sha256)}</code></li>`,
+    ...(record.range.source === null
+      ? []
+      : [`<li>Release range <code>${escapeHtml(record.range.source.name)}</code>, SHA-256 <code>${escapeHtml(record.range.source.sha256)}</code></li>`]),
     ...allClaims(record).map((x) => `<li>Claim record <code>${escapeHtml(x.name)}</code>, SHA-256 <code>${escapeHtml(x.sha256)}</code></li>`),
   ];
   const merged = c.mergedPullRequests === null ? 'not known' : String(c.mergedPullRequests);
@@ -464,7 +495,7 @@ function renderCarriedClaim(x: CarriedClaim): string {
 function renderClaimEntry(e: ClaimEntry): string {
   const where = e.inRange === null ? ' (place in the release not known)' : '';
   return `<article class="criterion" id="${escapeHtml(releaseClaimAnchor(e.pullRequest))}">
-        <div class="criterion-top"><div><div class="criterion-id">merge ${escapeHtml(short(e.mergeCommitSha))}</div><h3>Pull request #${e.pullRequest}${escapeHtml(where)}</h3></div>${statusChip(e.status)}</div>
+        <div class="criterion-top"><div><div class="criterion-id">merge ${escapeHtml(short(e.mergeCommitSha))} · merged head ${escapeHtml(short(e.headSha))}</div><h3>Pull request #${e.pullRequest}${escapeHtml(where)}</h3></div>${statusChip(e.status)}</div>
         ${e.records.length === 0 ? '<p><strong>No claim record.</strong></p>' : ''}
         ${e.reasons.length > 0 ? renderReasons(e.reasons) : ''}
         ${e.records.map(renderCarriedClaim).join('')}

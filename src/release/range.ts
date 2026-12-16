@@ -2,6 +2,8 @@
 // CLI never reads the network: it takes a range read here, by hosted or another tool, as a file
 // (parseReleaseRange below). readReleaseRange is exported for callers that pass their own fetch.
 
+import { createHash } from "node:crypto";
+
 import { ReleaseInputError } from "./errors.js";
 import { type FetchLike, GitHubClient, type ReadLogEntry, type ReadResult, type ReadState } from "./github-client.js";
 
@@ -317,6 +319,16 @@ export function parseReleaseRange(bytes: Uint8Array, name: string): ReleaseRange
   if (status === "read" && failures.length > 0) throw new ReleaseInputError(`${name} is read but lists failures`);
   if (status !== "read" && failures.length === 0) throw new ReleaseInputError(`${name} is ${status} but lists no failure`);
   if (status !== "unread" && release.commitSha === null) throw new ReleaseInputError(`${name} is ${status} but its release commit is not resolved`);
+  // A ref that is a full commit SHA names its own commit.
+  for (const [what, ref] of [["release", release], ["previous", previous]] as const) {
+    if (ref !== null && isSha(ref.ref) && ref.commitSha !== null && ref.commitSha !== ref.ref) {
+      throw new ReleaseInputError(`${name} has a ${what} ref that is a commit SHA but resolves to another commit`);
+    }
+  }
+  // The release commit is in its own range, unless the range is empty (the release is the previous release, or behind it).
+  if (commits !== null && commits.length > 0 && release.commitSha !== null && !commits.includes(release.commitSha)) {
+    throw new ReleaseInputError(`${name} lists commits that do not include the release commit`);
+  }
   if (commits !== null) {
     const inRange = new Set(commits);
     for (const p of pullRequests) {
@@ -324,4 +336,17 @@ export function parseReleaseRange(bytes: Uint8Array, name: string): ReleaseRange
     }
   }
   return { repository: doc.repository, release, previous, basis, status, commits, pullRequests, failures, reads };
+}
+
+/** A range file as the release record names it: its name, the SHA-256 of its bytes, and the range. */
+export interface ReleaseRangeFile {
+  name: string;
+  sha256: string;
+  range: ReleaseRange;
+}
+
+/** Read a range file with the SHA-256 of its bytes, so the record and its Statement can name it. */
+export function readReleaseRangeFile(bytes: Uint8Array, name: string): ReleaseRangeFile {
+  const range = parseReleaseRange(bytes, name);
+  return { name, sha256: createHash("sha256").update(bytes).digest("hex"), range };
 }
