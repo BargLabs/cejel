@@ -20,7 +20,12 @@ import {
 } from '../abstention.js';
 import { SETTLING_CRITERIA } from '../next-checks.js';
 import { scoreRepoWithPublicCejel } from '../public-scan.js';
-import { WITAN_RUBRIC_VERSION_V17, WITAN_RUBRIC_VERSION_V26, WITAN_RUBRIC_VERSION_V27 } from '../rubric-version.js';
+import {
+  WITAN_RUBRIC_VERSION_V17,
+  WITAN_RUBRIC_VERSION_V26,
+  WITAN_RUBRIC_VERSION_V27,
+  WITAN_RUBRIC_VERSION_V28,
+} from '../rubric-version.js';
 import { WitanCriterionDisclosuresSchema, type WitanReport } from '../schemas.js';
 import { createWitanReport } from '../scoring.js';
 
@@ -796,6 +801,21 @@ const REVIEWED: readonly ReviewedEntry[] = [
     reachedBy: 'a3-kept-at-maximum-with-lfs-pointer', marker: A3_LFS_POINTER_PREFIX,
     why: 'The call that keeps a scored A3 on Git LFS pointers read only by metrics at their maximum (lfsPointerKeepsScoredA3), within the same budget.',
   },
+  // v28 A2 item F (goal_cejel_v28_a2_pem_context_and_lfs_2026-12-09, operator ruling of 9 Dec), for
+  // the operator's approval: a scored A2 that read Git LFS pointers only at files A2 never reads as
+  // content keeps its rating plus one disclosure naming the pointers.
+  {
+    kind: 'site', file: RS, within: 'lfsPointerKeepsScoredA2', sha: 'c1a6f5e438e8#0',
+    role: 'producer', criteria: ['A2'], most: 2,
+    reachedBy: 'a2-v28-scored-kept-with-binary-lfs-pointers', marker: A2_LFS_POINTER_PREFIX,
+    why: "v28: a scored A2 carries at most one collector disclosure (the placeholder sentence; the history-applicability sentence is written only where A2 is not applicable, and the tenant-isolation sentence under v26 alone), so the kept scored A2 carries that plus this sentence naming the pointers, added only within the budget (existing + 1 <= 2).",
+  },
+  {
+    kind: 'call', file: RS, within: 'buildWitanInputFromRepo', sha: 'c8b84c613898#0',
+    role: 'producer', criteria: ['A2'], most: 2,
+    reachedBy: 'a2-v28-scored-kept-with-binary-lfs-pointers', marker: A2_LFS_POINTER_PREFIX,
+    why: 'The call that keeps a scored A2 on Git LFS pointers A2 never reads as content (lfsPointerKeepsScoredA2), within the same budget.',
+  },
   // A2: the only criterion of the three with collector disclosures today.
   {
     kind: 'site', file: RS, within: 'placeholderSetAsideDisclosures', sha: '4dc96e169fb7#0',
@@ -1029,6 +1049,21 @@ const LFS_POINTER_EDGE_FIXTURES = [
   },
 ];
 const FIXTURES =[...SETTLING_EVIDENCE_FIXTURES, ...ALL_BUILD_STEP_FIXTURES, ...LFS_POINTER_EDGE_FIXTURES];
+// v28 A2 item F (16 Dec 2026): scored under v28 alone, the one rubric that keeps a scored A2 on Git
+// LFS pointers. A scored A2 with the placeholder sentence (one collector disclosure), plus
+// binary-asset pointers A2 never reads as content, so v28 carries exactly the budget.
+const V28_ONLY_FIXTURES = [
+  {
+    name: 'a2-v28-scored-kept-with-binary-lfs-pointers',
+    purpose: 'v28 keeps a scored A2 on binary-asset Git LFS pointers: the placeholder sentence plus the pointer sentence, the budget exactly',
+    files: {
+      ...disclosureGapFixture('a2-doc-example-pair-in-committed-env-file').files,
+      '.gitattributes': '*.png filter=lfs diff=lfs merge=lfs -text\n*.bin filter=lfs diff=lfs merge=lfs -text\n',
+      'assets/logo.png': lfsPointerFor('synthetic png bytes for the v28 #612 budget fixture'),
+      'models/weights.bin': lfsPointerFor('synthetic weights for the v28 #612 budget fixture'),
+    },
+  },
+];
 const created: string[] = [];
 
 // A2's no_git_history abstentions (repo-signals.ts, noGitHistoryA2Abstention): a directory with no
@@ -1147,6 +1182,15 @@ describe('#612 guard: no scored fixture puts more than the budget on A2, A3 or A
         reports.push({ fixture: fixture.name, label: `${fixture.name}@${rubricVersion}`, report: score(dir, rubricVersion) });
       }
     }
+    for (const fixture of V28_ONLY_FIXTURES) {
+      const dir = buildBehaviourFixture({ ...fixture, purpose: 'settling-criteria disclosure budget' });
+      created.push(dir);
+      reports.push({
+        fixture: fixture.name,
+        label: `${fixture.name}@${WITAN_RUBRIC_VERSION_V28}`,
+        report: score(dir, WITAN_RUBRIC_VERSION_V28),
+      });
+    }
     for (const fixture of SETTLING_BUDGET_FIXTURES) {
       const dir = fixture.build();
       created.push(dir);
@@ -1172,7 +1216,8 @@ describe('#612 guard: no scored fixture puts more than the budget on A2, A3 or A
 
   it('scored every fixture under every rubric', () => {
     expect(reports.length).toBe(
-      (FIXTURES.length + SETTLING_BUDGET_FIXTURES.length + NO_GIT_FIXTURES.length) * RUBRICS.length,
+      (FIXTURES.length + SETTLING_BUDGET_FIXTURES.length + NO_GIT_FIXTURES.length) * RUBRICS.length +
+        V28_ONLY_FIXTURES.length,
     );
   });
 

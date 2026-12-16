@@ -405,7 +405,7 @@ function lfsPointerCitations(
  * Every other A2 applicability input reads a path only (migration directories, `.env` templates, a
  * committed `.env` path) or reads history, never a checked-out pointer.
  */
-function a2ApplicabilityReadsPointerContent(path: string): boolean {
+export function a2ApplicabilityReadsPointerContent(path: string): boolean {
   return (
     basename(path) === '.gitignore' ||
     /(?:^|\/)\.env(?:\.|$)/i.test(path) ||
@@ -547,6 +547,53 @@ function lfsPointerAtMaximumDisclosure(pointerPaths: readonly string[], metricNa
   return `${prefix}${sorted.length} files${tail}`;
 }
 
+/**
+ * v28 only (A2 item F, goal_cejel_v28_a2_pem_context_and_lfs_2026-12-09, operator ruling of 9 Dec): a
+ * scored A2 whose only content-read skips are Git LFS pointer reads keeps its rating where no pointer
+ * is at a path whose real content A2 reads (a2ApplicabilityReadsPointerContent, the predicate v27's
+ * not-applicable rule uses: a .gitignore, an env file, implementation source, a credential-shaped
+ * path, or a file of a type Cejel reads as content). A pointer anywhere else is a file A2's checks
+ * never read as content (audio, model weights, a font, an image, an asset bundle), so its content
+ * could change neither A2's surface nor a finding nor a metric.
+ *
+ * A2 then keeps its score, status, metrics, findings and evidence, appends the pointer citations
+ * after its evidence, and adds one disclosure naming the pointers. Returns undefined, so A2 abstains
+ * as before, for any other criterion, a not-applicable or abstaining A2, any pointer A2 could read,
+ * or no room under #612's budget.
+ */
+function lfsPointerKeepsScoredA2(
+  signal: WitanCriterionSignalPayload,
+  pointerPaths: readonly string[],
+  citations: readonly WitanEvidencePointer[],
+): WitanCriterionSignalPayload | undefined {
+  if (signal.criterionId !== 'A2' || signal.notApplicable === true || signal.insufficientData === true) {
+    return undefined;
+  }
+  if (pointerPaths.length === 0 || citations.length !== pointerPaths.length) return undefined;
+  if (pointerPaths.some(a2ApplicabilityReadsPointerContent)) return undefined;
+  const existing = signal.disclosures ?? [];
+  // #612's budget: an A2, A3 or A5 signal carries at most 2 collector disclosures.
+  if (existing.length + 1 > 2) return undefined;
+  return {
+    ...signal,
+    positiveEvidence: [...(signal.positiveEvidence ?? []), ...citations],
+    disclosures: [...existing, lfsPointerScoredA2Disclosure(pointerPaths)],
+  };
+}
+
+function lfsPointerScoredA2Disclosure(pointerPaths: readonly string[]): string {
+  const prefix = witanV27LfsPointerNotApplicablePrefix('A2');
+  const sorted = [...pointerPaths].sort((left, right) => left.localeCompare(right));
+  const one = sorted.length === 1;
+  const tail = `. ${one ? 'It is not' : 'None is'} a file A2 reads as content (a .gitignore, an env file, implementation source, a credential file, or a file of a type Cejel reads as content), so ${one ? 'its' : 'their'} content could not change this rating.`;
+  for (let shown = sorted.length; shown > 0; shown -= 1) {
+    const more = sorted.length - shown;
+    const sentence = `${prefix}${sorted.slice(0, shown).join(', ')}${more > 0 ? ` and ${more} more` : ''}${tail}`;
+    if (sentence.length <= 1000) return sentence;
+  }
+  return `${prefix}${sorted.length} files${tail}`;
+}
+
 function withoutCountDisclosures(disclosures: readonly string[] | undefined): { disclosures?: string[] } {
   const kept = (disclosures ?? []).filter(
     (text) =>
@@ -644,6 +691,19 @@ export function buildWitanInputFromRepo(options: BuildWitanInputOptions): WitanR
         const keptScored = lfsPointerKeepsScoredA3(
           signal,
           tracked.lfsPointerReads.get(signal.criterionId),
+          lfsPointerCitations(options.repoPath, signal.criterionId, tracked),
+        );
+        if (keptScored !== undefined) {
+          lfsKept.add(signal.criterionId);
+          return keptScored;
+        }
+      }
+      // v28 only (A2 item F): a scored A2 keeps its rating where no pointer is a file A2 reads as
+      // content (lfsPointerKeepsScoredA2). v27 itself abstains here, as before.
+      if (usesV28OwnReadings(rubricVersion) && lfsOnly && signal.criterionId === 'A2') {
+        const keptScored = lfsPointerKeepsScoredA2(
+          signal,
+          [...(tracked.lfsPointerPaths.get(signal.criterionId) ?? [])],
           lfsPointerCitations(options.repoPath, signal.criterionId, tracked),
         );
         if (keptScored !== undefined) {
