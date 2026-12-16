@@ -48,8 +48,8 @@ export {
   renderReleaseTerminal,
 } from './certificate.js';
 export type { ReleaseCertificateOptions, ReleaseCheckNextItem, ReleaseCounts, ReleaseFirstPage, ReleaseListItem } from './certificate.js';
-export { TAG_SEARCH_PAGES, parseReleaseRange, readReleaseRange } from './range.js';
-export type { MergedPullRequest, RangeFailure, ReadRangeOptions, ReleaseRange } from './range.js';
+export { TAG_SEARCH_PAGES, parseReleaseRange, readReleaseRange, readReleaseRangeFile } from './range.js';
+export type { MergedPullRequest, RangeFailure, ReadRangeOptions, ReleaseRange, ReleaseRangeFile } from './range.js';
 export { DEFAULT_API_URL } from './github-client.js';
 export type { FetchLike, FetchResponseLike, ReadLogEntry, ReadState } from './github-client.js';
 export { RELEASE_REASONS, releaseReason } from './reasons.js';

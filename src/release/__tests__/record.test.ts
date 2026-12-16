@@ -277,12 +277,15 @@ describe("the record's own rows", () => {
     });
     expect(a.claim.pullRequests).toBeNull();
     expect(a.claim.outsideRange).toEqual([]);
-    expect(a.claim.entries.map((e) => [e.pullRequest, e.inRange, e.status])).toEqual([
-      [12, null, "pass"],
-      [13, null, "fail"],
+    // No merged head is known for either, so neither record gives a verdict (#782): not even the
+    // failing one, which may be about code that was never merged.
+    expect(a.claim.entries.map((e) => [e.pullRequest, e.inRange, e.status, e.reasons.map((r) => r.code)])).toEqual([
+      [12, null, "unverifiable", ["merged_head_not_known"]],
+      [13, null, "unverifiable", ["merged_head_not_known"]],
     ]);
-    expect(a.summary.result).toBe("failed");
-    expect(a.exitCode).toBe(1);
+    expect(a.claim.entries.flatMap((e) => e.records.map((r) => r.verdict))).toEqual(["pass", "fail"]);
+    expect(a.summary.result).toBe("not_known");
+    expect(a.exitCode).toBe(2);
   });
 
   it("an incomplete range keeps every pull request found and every claim record, and names rate limiting", () => {
@@ -297,7 +300,7 @@ describe("the record's own rows", () => {
     expect(a.claim.pullRequests).toBe(1);
     expect(a.claim.entries.map((e) => [e.pullRequest, e.inRange, e.status])).toEqual([
       [12, true, "unverifiable"],
-      [13, null, "pass"],
+      [13, null, "unverifiable"],
     ]);
     expect(a.claim.outsideRange).toEqual([]);
     expect(a.exitCode).toBe(2);
@@ -314,6 +317,8 @@ describe("the record's own rows", () => {
   it("every reason code an attest row or entry gives is in the attest reasons list", () => {
     for (const code of [
       "no_claim_record",
+      "claim_record_not_at_merged_head",
+      "merged_head_not_known",
       "gate_record_other_repository",
       "claim_record_other_repository",
       "gate_record_not_at_release_commit",
@@ -395,7 +400,8 @@ describe("no release range given (the cejel CLI reads no network)", () => {
     expect(a.range.given).toBe(false);
     expect(a.range.status).toBe("unread");
     expect(a.claim.pullRequests).toBeNull();
-    expect(a.claim.entries.map((e) => [e.pullRequest, e.inRange, e.status])).toEqual([[12, null, "pass"]]);
+    expect(a.claim.entries.map((e) => [e.pullRequest, e.inRange, e.status])).toEqual([[12, null, "unverifiable"]]);
+    expect(a.claim.entries[0]?.reasons.map((r) => r.code)).toEqual(["merged_head_not_known"]);
     expect(row(a, "release_range")).toMatchObject({ status: "unverifiable", reasons: [expect.objectContaining({ code: "release_range_not_given" })] });
     expect(row(a, "gate_record_commit")?.reasons[0]?.code).toBe("release_range_not_given");
     expect(a.summary.result).toBe("not_known");

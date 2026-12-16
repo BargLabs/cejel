@@ -16,6 +16,10 @@ export interface Reason {
 export const RELEASE_REASONS: Readonly<Record<string, string>> = {
   no_claim_record:
     'No claim record was given for this merged pull request, so what its coding agent reported is unchecked. An entry with no claim record never holds.',
+  claim_record_not_at_merged_head:
+    'A claim record for this pull request was made at a head commit other than the one GitHub merged, so it says nothing about the merged code and gives no verdict here. The records and their head commits are the subjects.',
+  merged_head_not_known:
+    'The head commit GitHub merged for this pull request is not known, because the range does not list the pull request or lists no head commit for it. No claim record can be matched to the merged code, so none gives a verdict here.',
   gate_record_other_repository:
     'The gate record is for another repository than the one in the release record. Its rows are carried unchanged, but they say nothing about this repository.',
   claim_record_other_repository:
