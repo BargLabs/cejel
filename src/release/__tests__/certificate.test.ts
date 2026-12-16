@@ -99,7 +99,7 @@ describe('the first page', () => {
     expect(page.notKnown).toContainEqual(
       expect.objectContaining({ area: 'Claim check', anchor: releaseClaimAnchor(12), text: expect.stringContaining('Pull request #12 has no claim record') }),
     );
-    expect(page.checkNext).toContainEqual(expect.objectContaining({ for: 'claim/12', text: 'Run the claim check on Pull request #12 and give its record.' }));
+    expect(page.checkNext).toContainEqual(expect.objectContaining({ for: 'claim/12', text: 'Run the claim check on pull request #12 and give its record.' }));
     const html = renderReleaseCertificate(record);
     const notKnown = firstPage(html).split('What is not known')[1] ?? '';
     expect(notKnown).toContain('Pull request #12 has no claim record');

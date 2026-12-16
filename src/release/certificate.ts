@@ -158,7 +158,7 @@ export function buildReleaseFirstPage(record: ReleaseRecord): ReleaseFirstPage {
       holds.push({ id, area: 'Claim check', text: `${pr}${where}: every claim record given for it passed.`, anchor });
     } else if (e.status === 'fail') {
       wrong.push({ id, area: 'Claim check', text: `${pr}${where}: a claim record for it failed.`, anchor });
-      checkNext.push({ id: `next/${id}`, for: id, area: 'Claim check', text: `Read the failing claim rows for ${pr} below.`, anchor });
+      checkNext.push({ id: `next/${id}`, for: id, area: 'Claim check', text: `Read the failing claim rows for pull request #${e.pullRequest} below.`, anchor });
     } else if (e.reasons.some((r) => r.code === 'no_claim_record')) {
       notKnown.push({
         id,
@@ -170,7 +170,7 @@ export function buildReleaseFirstPage(record: ReleaseRecord): ReleaseFirstPage {
         id: `next/${id}`,
         for: id,
         area: 'Claim check',
-        text: `Run the claim check on ${pr} and give its record.`,
+        text: `Run the claim check on pull request #${e.pullRequest} and give its record.`,
         anchor,
       });
     } else {
@@ -179,7 +179,7 @@ export function buildReleaseFirstPage(record: ReleaseRecord): ReleaseFirstPage {
         id: `next/${id}`,
         for: id,
         area: 'Claim check',
-        text: `Read the claim rows for ${pr} that could not be checked, below.`,
+        text: `Read the claim rows for pull request #${e.pullRequest} that could not be checked, below.`,
         anchor,
       });
     }
@@ -444,7 +444,7 @@ function renderStandards(record: ReleaseRecord): string {
   <h2>5. Standards mapping: SLSA Source Track</h2>
   <p>${escapeHtml(RELEASE_STANDARDS_NOTICE)}</p>
   <p>Requirements as named on <a href="${SLSA_SOURCE_REQUIREMENTS_URL}">${SLSA_SOURCE_REQUIREMENTS_URL}</a>.</p>
-  <table class="standards"><thead><tr><th>Gate check</th><th>Row in this release</th><th>Source Track requirement it gives evidence toward</th></tr></thead><tbody>${rows.join('')}</tbody></table>
+  <table class="standards"><colgroup><col style="width:26%"><col style="width:14%"><col style="width:60%"></colgroup><thead><tr><th>Gate check</th><th>Row in this release</th><th>Source Track requirement it gives evidence toward</th></tr></thead><tbody>${rows.join('')}</tbody></table>
 </section>`;
 }
 
@@ -539,7 +539,7 @@ h2{font-size:19px;margin:28px 0 8px;border-bottom:1px solid #dde1e6;padding-bott
 .muted{color:#6b7680}.row{border-left:4px solid #c9ced4;padding:4px 12px;margin:10px 0}
 .status-pass{border-color:#2e7d4f}.status-fail{border-color:#b3261e}.status-unverifiable{border-color:#b26a00}.status-context{border-color:#4a5c9e}
 .status{font-size:12px;font-weight:600;color:#45505c;margin-left:6px}
-table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #dde1e6;padding:4px 8px;text-align:left;vertical-align:top}
+table{border-collapse:collapse;width:100%;margin:8px 0;table-layout:fixed}th,td{border:1px solid #dde1e6;padding:4px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}code{overflow-wrap:anywhere}
 pre.json{background:#f3f4f6;padding:8px;overflow:auto;font-size:12px}code{font-size:13px}
 .notice{background:#fff4e5;padding:8px}.rating{font-size:17px;font-weight:600}
 footer{margin-top:32px;color:#5b6773;font-size:13px}
