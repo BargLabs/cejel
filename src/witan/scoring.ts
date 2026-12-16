@@ -33,7 +33,7 @@ import {
   WITAN_NO_MEASUREMENT_REASON,
 } from './abstention.js';
 import { dropMarkedCitations, isCitablePointer, markOverLimitPaths } from './path-limits.js';
-import { usesV27FalseAssuranceGate } from './repo-signals.js';
+import { usesV27FalseAssuranceGate, usesV28OwnReadings } from './repo-signals.js';
 import { rubricBehaviourFingerprint } from './rubric-fingerprint.js';
 import {
   WITAN_RUBRIC_VERSION_V9,
@@ -608,7 +608,13 @@ function scoreCriterion(
       score: 0,
       status: 'not_applicable',
       evidence: [],
-      findings: [],
+      // v28 (A2 item E): a not-applicable A2 still reports its info findings, which only the PEM
+      // private-key reading puts there (a key at a test, demo, example, vendored or CI path). An
+      // info finding moves no score, and a not-applicable criterion has none. Every other criterion,
+      // and every other rubric, reports none, as before.
+      findings: usesV28OwnReadings(rubricVersion) && signal.criterionId === 'A2'
+        ? signal.findings.filter(({ severity }) => severity === 'info')
+        : [],
       metrics: [],
     };
   }
