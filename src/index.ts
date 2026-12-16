@@ -329,6 +329,7 @@ Usage:
   npx ${NPX_PACKAGE_NAME} export gitlab-metrics <report.json> [-o metrics.txt]
   npx ${NPX_PACKAGE_NAME} mcp
   npx ${NPX_PACKAGE_NAME} attest <owner>/<repo> --release <tag|sha> --gate <file> --out <dir> [--claim <file>]... [--range <file>] [--report <file>]
+  npx ${NPX_PACKAGE_NAME} attest --record <release-record.json> --out <dir> [--report <file>]
   npx ${NPX_PACKAGE_NAME} issue [path] --report <report.json> --attestation <attestation.json> --key <key.pub> --engagement-ref <ref>
 
 Commands:

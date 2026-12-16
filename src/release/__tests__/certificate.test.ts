@@ -4,6 +4,7 @@
 // evidence toward a requirement and no level.
 
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -26,9 +27,12 @@ import {
   renderReleaseTerminal,
 } from '../certificate.js';
 import { buildReleaseRecord, parseClaimRecord, parseGateRecord } from '../record.js';
+import { type ReleaseReportInput, readCejelReport } from '../report-input.js';
 import { READ_AT, RELEASE_SHA, REPO, claimRecordBytes, gateRecord, gateRecordBytes, readRange } from './fixtures/release.js';
 
-function build(o: { gate?: Uint8Array; claims?: Uint8Array[]; range?: ReturnType<typeof readRange> | null } = {}) {
+type BuildOptions = { gate?: Uint8Array; claims?: Uint8Array[]; range?: ReturnType<typeof readRange> | null; report?: ReleaseReportInput | null };
+
+function build(o: BuildOptions = {}) {
   return buildReleaseRecord({
     repository: REPO,
     apiUrl: 'https://api.github.com',
@@ -39,7 +43,23 @@ function build(o: { gate?: Uint8Array; claims?: Uint8Array[]; range?: ReturnType
     range: o.range === undefined ? readRange([]) : o.range,
     gate: parseGateRecord(o.gate ?? gateRecordBytes(), 'darz-record.json'),
     claims: (o.claims ?? []).map((b, i) => parseClaimRecord(b, `claim-${i}.json`)),
+    report: o.report ?? null,
   });
+}
+
+/** A report as readCejelReport reads it from report.json. */
+const input = (report: WitanReport): ReleaseReportInput => readCejelReport(new TextEncoder().encode(JSON.stringify(report)), 'report.json');
+
+/** A report changed by hand past what its schema allows, named by the SHA-256 of its JSON. */
+const forced = (report: WitanReport): ReleaseReportInput => ({
+  name: 'report.json',
+  sha256: createHash('sha256').update(JSON.stringify(report)).digest('hex'),
+  report,
+});
+
+/** The certificate for a record built with this report (or none), rendered with it. */
+function certify(o: BuildOptions = {}): string {
+  return renderReleaseCertificate(build(o), { report: o.report ?? null });
 }
 
 /** The first page's HTML: between its two markers. */
@@ -133,15 +153,11 @@ describe('the first page', () => {
   });
 
   it('carries no overall verdict line, for each of the three results, with or without a rating', () => {
-    const records = [
-      build({ gate: gateRecordBytes({ statuses: { gate_files_owned: 'fail' } }) }),
-      build({ range: readRange([12]) }),
-      build(),
-    ];
-    expect(records.map((r) => r.summary.result)).toEqual(['failed', 'not_known', 'holds']);
-    for (const record of records) {
-      for (const report of [null, scanned]) {
-        const first = firstPage(renderReleaseCertificate(record, { report }));
+    const cases: BuildOptions[] = [{ gate: gateRecordBytes({ statuses: { gate_files_owned: 'fail' } }) }, { range: readRange([12]) }, {}];
+    expect(cases.map((o) => build(o).summary.result)).toEqual(['failed', 'not_known', 'holds']);
+    for (const o of cases) {
+      for (const report of [null, input(scanned)]) {
+        const first = firstPage(certify({ ...o, report }));
         expect(visibleText(first)).not.toMatch(VERDICT_WORDS);
         expect(first).not.toContain('class="score"');
         // The first page's list headings are exactly the four lists.
@@ -156,8 +172,10 @@ describe('the first page', () => {
   });
 
   it('the terminal block carries no overall verdict line either; only the codebase rating line has a label', () => {
-    for (const record of [build({ gate: gateRecordBytes({ statuses: { gate_files_owned: 'fail' } }) }), build({ range: readRange([12]) }), build()]) {
-      const lines = renderReleaseTerminal(record, { report: scanned }).split('\n');
+    for (const o of [{ gate: gateRecordBytes({ statuses: { gate_files_owned: 'fail' } }) }, { range: readRange([12]) }, {}] as BuildOptions[]) {
+      const report = input(scanned);
+      const record = build({ ...o, report });
+      const lines = renderReleaseTerminal(record, { report }).split('\n');
       const rating = lines.filter((l) => l.startsWith('codebase rating'));
       expect(rating).toHaveLength(1);
       for (const line of lines.filter((l) => !l.startsWith('codebase rating'))) {
@@ -176,13 +194,15 @@ describe('the first page', () => {
 
 describe('the codebase rating', () => {
   it("appears once, in its own section, in Cejel's format with its label and notice, and says when the report is not at the release commit", () => {
-    const html = renderReleaseCertificate(build(), { report: scanned });
+    const report = input(scanned);
+    const html = certify({ report });
     expect(html.split('<h2>7. Codebase rating</h2>')).toHaveLength(2);
     expect(html.split(RELEASE_RATING_NOTICE)).toHaveLength(2);
     const rating = section(html, RELEASE_ANCHOR_RATING);
     expect(rating).toContain('Cejel did not run the code');
     expect(rating).toContain('it is not a result of the gate check or the claim check');
     expect(rating).toContain(`<dd>${scanned.rubricVersion}</dd>`);
+    expect(rating).toContain(`<dd>report.json, sha256 ${report.sha256}</dd>`);
     expect(rating).toContain(`not at the release commit ${RELEASE_SHA}`);
     expect(rating).toContain('<div class="score-badge">Codebase</div>');
     expect(rating).toContain('The code, not the release.');
@@ -206,7 +226,7 @@ describe('the codebase rating', () => {
 
   it('says when the report rates the release commit, and when no report was given', () => {
     const atRelease = { ...scanned, repo: { ...scanned.repo, headSha: RELEASE_SHA } } as WitanReport;
-    expect(section(renderReleaseCertificate(build(), { report: atRelease }), RELEASE_ANCHOR_RATING)).toContain(
+    expect(section(certify({ report: input(atRelease) }), RELEASE_ANCHOR_RATING)).toContain(
       `The report rates the code at the release commit, ${RELEASE_SHA}.`,
     );
     expect(section(renderReleaseCertificate(build()), RELEASE_ANCHOR_RATING)).toContain('No Cejel report was given');
@@ -215,8 +235,8 @@ describe('the codebase rating', () => {
 
 describe('the standards mapping', () => {
   it('never states a level, and never says compliant, certified or verified', () => {
-    for (const record of [build(), build({ gate: gateRecordBytes({ statuses: { gate_files_owned: 'fail', lessons_hold: 'context' } }) })]) {
-      const standards = visibleText(section(renderReleaseCertificate(record, { report: scanned }), RELEASE_ANCHOR_STANDARDS));
+    for (const o of [{}, { gate: gateRecordBytes({ statuses: { gate_files_owned: 'fail', lessons_hold: 'context' } }) }] as BuildOptions[]) {
+      const standards = visibleText(section(certify({ ...o, report: input(scanned) }), RELEASE_ANCHOR_STANDARDS));
       expect(standards).toContain('no SLSA level is stated');
       expect(standards).not.toMatch(/\bLevel\s*\d/i);
       expect(standards).not.toMatch(/\bL\d\b/);
@@ -229,8 +249,10 @@ describe('the standards mapping', () => {
 
 describe('the whole certificate', () => {
   it("never says verified, proven or certified outside the codebase rating, where Cejel's labels belong", () => {
-    const html = renderReleaseCertificate(build({ range: readRange([12, 13]), claims: [claimRecordBytes({ pullRequest: 13, verdict: 'fail' })] }), {
-      report: { ...scanned, verdict: 'verified' } as WitanReport,
+    const html = certify({
+      range: readRange([12, 13]),
+      claims: [claimRecordBytes({ pullRequest: 13, verdict: 'fail' })],
+      report: forced({ ...scanned, verdict: 'verified' } as WitanReport),
     });
     const rating = section(html, RELEASE_ANCHOR_RATING);
     expect(visibleText(rating)).toContain('Verified');
@@ -238,8 +260,19 @@ describe('the whole certificate', () => {
   });
 
   it('the same record and report give identical bytes', () => {
-    const make = () => renderReleaseCertificate(build({ range: readRange([12, 13]), claims: [claimRecordBytes({ pullRequest: 12 })] }), { report: scanned });
+    const make = () => certify({ range: readRange([12, 13]), claims: [claimRecordBytes({ pullRequest: 12 })], report: input(scanned) });
     expect(make()).toBe(make());
+  });
+
+  it('the record names the report it was built with, and is rendered only with that report', () => {
+    const report = input(scanned);
+    const other = input({ ...scanned, productDisplayName: `${scanned.productDisplayName} (another run)` });
+    const record = build({ report });
+    expect(record.report).toEqual({ name: 'report.json', sha256: report.sha256 });
+    expect(() => renderReleaseCertificate(record, { report: other })).toThrow(/is not the one the record names/);
+    expect(() => renderReleaseCertificate(record)).toThrow(/give that report/);
+    expect(() => renderReleaseCertificate(build(), { report })).toThrow(/names no Cejel report/);
+    expect(() => renderReleaseTerminal(record, { report: other })).toThrow(/is not the one the record names/);
   });
 
   it('escapes everything taken from the inputs', () => {

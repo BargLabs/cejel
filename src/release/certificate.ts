@@ -16,9 +16,11 @@
 import type { WitanReport } from '../witan/schemas.js';
 import { CERTIFICATE_CSS, PLAIN_FIRST_PAGE_CSS } from '../witan/certificate-css.js';
 import { PROSPECTIVE_RUBRIC_NOTICE, isProspectiveRubricVersion } from '../witan/rubric-version.js';
+import { ReleaseInputError } from './errors.js';
 import type { CarriedClaim, ClaimEntry, GateRow, RecordRow, ReleaseRecord } from './record.js';
 import { serializeReleaseRecord } from './record.js';
 import { RELEASE_REASONS, type Reason } from './reasons.js';
+import type { ReleaseReportInput } from './report-input.js';
 import {
   RELEASE_STANDARDS_MAPPING,
   RELEASE_STANDARDS_NOTICE,
@@ -54,10 +56,29 @@ export interface ReleaseFirstPage {
 
 export interface ReleaseCertificateOptions {
   /**
-   * Cejel's own report (report.json) for the repository's code, for the codebase rating section.
-   * Null or absent: the section says no report was given.
+   * Cejel's own report (report.json) for the repository's code, for the codebase rating section, as
+   * readCejelReport reads it. It must be the report the record names (same SHA-256), and absent or
+   * null when the record names none; anything else is refused. Null or absent: the section says no
+   * report was given.
    */
-  readonly report?: WitanReport | null;
+  readonly report?: ReleaseReportInput | null;
+}
+
+/** The report to render, after checking it is the one the record names. */
+function boundReport(record: ReleaseRecord, given: ReleaseReportInput | null | undefined): ReleaseReportInput | null {
+  const report = given ?? null;
+  if (record.report === null && report !== null) {
+    throw new ReleaseInputError('the record names no Cejel report, so none can be shown with it');
+  }
+  if (record.report !== null && report === null) {
+    throw new ReleaseInputError(`the record names Cejel report ${record.report.name} (sha256 ${record.report.sha256}); give that report`);
+  }
+  if (record.report !== null && report !== null && report.sha256 !== record.report.sha256) {
+    throw new ReleaseInputError(
+      `the report given (sha256 ${report.sha256}) is not the one the record names (${record.report.name}, sha256 ${record.report.sha256})`,
+    );
+  }
+  return report;
 }
 
 // ---- anchors ----------------------------------------------------------------------------------
@@ -602,8 +623,8 @@ function renderRatingCriteria(report: WitanReport): string {
   }).join('')}</div>`;
 }
 
-function renderRating(record: ReleaseRecord, report: WitanReport | null | undefined): string {
-  if (report === null || report === undefined) {
+function renderRating(record: ReleaseRecord, input: ReleaseReportInput | null): string {
+  if (input === null) {
     return card(
       RELEASE_ANCHOR_RATING,
       '7. Codebase rating',
@@ -611,6 +632,7 @@ function renderRating(record: ReleaseRecord, report: WitanReport | null | undefi
       '<p class="muted">No Cejel report was given, so no codebase rating is shown. Hosted never reads the code, so the rating comes from a Cejel scan run where the code is, at the release commit.</p>',
     );
   }
+  const { report } = input;
   const head = report.repo.headSha ?? null;
   const release = record.release.commitSha;
   const commitNote =
@@ -637,6 +659,7 @@ function renderRating(record: ReleaseRecord, report: WitanReport | null | undefi
     `<div class="hero-grid release-rating">
         <section>
           <dl class="meta">
+            <div><dt>Report</dt><dd>${escapeHtml(input.name)}, sha256 ${escapeHtml(input.sha256)}</dd></div>
             <div><dt>Run</dt><dd>${escapeHtml(head === null ? 'commit not recorded' : head)}</dd></div>
             <div><dt>CLI</dt><dd>${escapeHtml(report.toolVersion ? `Cejel ${report.toolVersion}` : 'Not recorded')}</dd></div>
             <div><dt>Rubric</dt><dd>${escapeHtml(report.rubricVersion)}</dd></div>
@@ -686,9 +709,11 @@ footer.release-footer { margin-top: 32px; color: var(--faint); font-size: 13px; 
 
 /**
  * The release certificate as one self-contained HTML page, in Cejel's certificate format.
- * Deterministic: the same record and report give the same bytes. It carries no overall verdict line.
+ * Deterministic: the same record and report, rendered by the same cejel version, give the same bytes;
+ * `cejel attest --record` renders a stored record again this way. It carries no overall verdict line.
  */
 export function renderReleaseCertificate(record: ReleaseRecord, options: ReleaseCertificateOptions = {}): string {
+  const report = boundReport(record, options.report);
   const { sha256 } = serializeReleaseRecord(record);
   const page = buildReleaseFirstPage(record);
   const c = record.claim;
@@ -716,7 +741,7 @@ export function renderReleaseCertificate(record: ReleaseRecord, options: Release
     ${renderLessons(record)}
     ${renderStandards(record)}
     ${renderCounts(record)}
-    ${renderRating(record, options.report)}
+    ${renderRating(record, report)}
     <footer class="release-footer"><p>${escapeHtml(record.producer === null ? RELEASE_UNSIGNED_NOTICE : releaseProducerNotice(record.producer))}</p></footer>
   </main>
 </body>
@@ -728,6 +753,7 @@ export function renderReleaseCertificate(record: ReleaseRecord, options: Release
 
 /** The terminal block: a heading line, the four lists, the counts and the codebase rating. No overall verdict line. */
 export function renderReleaseTerminal(record: ReleaseRecord, options: ReleaseCertificateOptions = {}): string {
+  const report = boundReport(record, options.report);
   const page = buildReleaseFirstPage(record);
   const c = releaseCounts(record);
   const lines: string[] = [];
@@ -748,7 +774,7 @@ export function renderReleaseTerminal(record: ReleaseRecord, options: ReleaseCer
     `gate     pass ${c.gate.pass}  fail ${c.gate.fail}  unverifiable ${c.gate.unverifiable}  context ${c.gate.context}`,
     `claim    merged pull requests ${c.mergedPullRequests ?? 'not known'}  pass ${c.claim.pass}  fail ${c.claim.fail}  unverifiable ${c.claim.unverifiable}  outside range ${c.outsideRange}  other repository ${c.otherRepository}`,
     `record   pass ${c.record.pass}  fail ${c.record.fail}  unverifiable ${c.record.unverifiable}`,
-    `codebase rating  ${releaseRatingLine(options.report) ?? 'no Cejel report given'} (the code, not the release)`,
+    `codebase rating  ${releaseRatingLine(report?.report) ?? 'no Cejel report given'} (the code, not the release)`,
   );
   return `${lines.join('\n')}\n`;
 }

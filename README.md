@@ -450,7 +450,10 @@ Every gate row and claim row is carried unchanged, and every merged pull request
 with no claim record too. The result is `failed` (exit 1), `not_known` (exit 2) or `holds`
 (exit 0); a context row gives no verdict. The certificate opens with the same four lists as a scan
 certificate and carries no overall verdict line; Cejel's rating of the code is its own section.
-Offline: the release range is given as a file. Nothing is signed. See
+Offline: the release range is given as a file. Nothing is signed. A stored record, one made by a
+service such as Darz Hosted included, renders again with `cejel attest --record release-record.json
+--out <dir>` (and `--report` when the record names one); run with the cejel version the record
+names, the certificate has the same bytes. See
 [docs/release-certificate.md](docs/release-certificate.md); the library is `@cejel/cejel/release`.
 
 ## Supported languages

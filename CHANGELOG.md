@@ -31,7 +31,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `nodejs_compat`, including `readReleaseRange`, which takes the caller's fetch. Ported from
   BargLabs/darz-dev#108, which is not merged. A record built by a service names it as
   `producer` (Darz hosted, say), and its certificate is still a Cejel release certificate, with a
-  "Produced by" line. See `docs/release-certificate.md`.
+  "Produced by" line. The record names Cejel's report by the SHA-256 of its bytes, and the
+  certificate is rendered only with that report. `cejel attest --record release-record.json` renders
+  a stored record again, one made by a service included: it refuses a record that is not its own
+  canonical JSON or does not hold together, writes the record back byte for byte, and, run with the
+  cejel version the record names, writes the same certificate bytes. See
+  `docs/release-certificate.md`.
 
 - **Prospective rubric v28, `witan-rubric-v28-prospective-2026-11-20`: v27 plus three A1 readings.**
   It is selectable with `--rubric-pin` and is never the default; v17 stays the default, and v17

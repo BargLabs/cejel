@@ -8,17 +8,21 @@
 //
 // Record, never stop: the files are written whatever the result. Only a usage error (exit 64) stops
 // them being written.
+//
+// `cejel attest --record <release-record.json>` renders a stored record again, a record made by
+// hosted included: it reads the record, refuses one that is not exactly as cejel writes it or does
+// not hold together, and writes the same four files. With the same cejel version and the same
+// report, the certificate has the same bytes as the one made with the record.
 
 import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 import { refuseSymlinkedOutputs, writeOutputFiles } from '../output-files.js';
-import type { WitanReport } from '../witan/schemas.js';
 import { renderReleaseCertificate, renderReleaseTerminal } from './certificate.js';
 import { ReleaseInputError } from './errors.js';
 import { DEFAULT_API_URL } from './github-client.js';
 import { type ReleaseRange, parseReleaseRange } from './range.js';
-import { parseCejelReport } from './report-input.js';
+import { type ReleaseReportInput, readCejelReport } from './report-input.js';
 import {
   type ClaimInput,
   type GateInput,
@@ -26,9 +30,11 @@ import {
   RELEASE_RECORD_FILE,
   RELEASE_RECORD_STATEMENT_FILE,
   buildReleaseRecord,
+  type ReleaseRecord,
   buildReleaseStatement,
   parseClaimRecord,
   parseGateRecord,
+  parseReleaseRecord,
   serializeReleaseRecord,
   serializeReleaseStatement,
 } from './record.js';
@@ -43,6 +49,7 @@ export const RELEASE_OUTPUT_FILES = [
 ] as const;
 
 export const ATTEST_USAGE = `Usage: cejel attest <owner>/<repo> --release <tag|sha> --gate <file> --out <dir> [options]
+       cejel attest --record <release-record.json> --out <dir> [--report <file>]
 
 Builds the release record from what the gate check (Darz) and the claim check
 (Dunstan) found for a release, and writes it with the release certificate.
@@ -63,15 +70,21 @@ Options:
                          (repeatable)
   --range <file>         the release range, as readReleaseRange returns it
   --report <file>        Cejel's report.json for the repository at the release
-                         commit, for the codebase rating section
+                         commit, for the codebase rating section; the record
+                         names it by its SHA-256
   --api-url <url>        the GitHub API URL the inputs came from, used to name
                          the release commit in the Statement
                          (default ${DEFAULT_API_URL})
   --out <dir>            output directory (required)
+  --record <file>        render a stored release-record.json again, one made by
+                         a service such as Darz Hosted included; takes only
+                         --report (the report the record names) and --out
   --help                 print this help
 
 Writes ${RELEASE_RECORD_FILE}, ${RELEASE_RECORD_FILE}.sha256, ${RELEASE_RECORD_STATEMENT_FILE} (unsigned) and
-${RELEASE_CERTIFICATE_FILE}. Signs nothing.
+${RELEASE_CERTIFICATE_FILE}. Signs nothing. With --record, the record is written back
+byte for byte, and the certificate made by the cejel version the record names
+has the same bytes as the one made with it.
 
 Exit codes: 1 failed (a row or entry failed); 2 not known (none failed, but a
 row or entry could not be checked, or a merged pull request has no claim
@@ -93,6 +106,7 @@ export interface AttestIo {
 class UsageError extends Error {}
 
 interface AttestArgs {
+  mode: 'build';
   repo: string;
   release: string;
   previous: string | null;
@@ -104,13 +118,22 @@ interface AttestArgs {
   out: string;
 }
 
-const VALUE_FLAGS = new Set(['--release', '--previous', '--gate', '--claim', '--range', '--report', '--api-url', '--out']);
-const ONCE_FLAGS = new Set(['--release', '--previous', '--gate', '--range', '--report', '--api-url', '--out']);
+interface RerenderArgs {
+  mode: 'record';
+  record: string;
+  report: string | null;
+  out: string;
+}
+
+const VALUE_FLAGS = new Set(['--release', '--previous', '--gate', '--claim', '--range', '--report', '--api-url', '--out', '--record']);
+const ONCE_FLAGS = new Set(['--release', '--previous', '--gate', '--range', '--report', '--api-url', '--out', '--record']);
+/** Flags --record takes; every other flag, and the repository, come from the record. */
+const RECORD_FLAGS = new Set(['--record', '--report', '--out']);
 /** A tag name or commit SHA as git allows a ref name: no space or control character, none of ~^:?*[\\, no "..", no leading "-". */
 const REF_NAME = /^(?!-)(?!.*\.\.)[^\s\x00-\x1f\x7f~^:?*[\\]+$/;
 const REPO_NAME = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
-function parseAttestArgs(argv: readonly string[]): AttestArgs | 'help' {
+function parseAttestArgs(argv: readonly string[]): AttestArgs | RerenderArgs | 'help' {
   const values = new Map<string, string>();
   const claims: string[] = [];
   const positional: string[] = [];
@@ -148,6 +171,13 @@ function parseAttestArgs(argv: readonly string[]): AttestArgs | 'help' {
     }
     values.set(arg, value);
   }
+  if (values.has('--record')) {
+    const other = [...values.keys(), ...(claims.length > 0 ? ['--claim'] : [])].find((f) => !RECORD_FLAGS.has(f));
+    if (other !== undefined) throw new UsageError(`--record takes only --report and --out; ${other} comes from the record`);
+    if (positional.length > 0) throw new UsageError('--record takes no <owner>/<repo>; it comes from the record');
+    if (!values.has('--out')) throw new UsageError('--out is required');
+    return { mode: 'record', record: values.get('--record') as string, report: values.get('--report') ?? null, out: values.get('--out') as string };
+  }
   if (positional.length !== 1) throw new UsageError('give exactly one <owner>/<repo>');
   const repo = positional[0] as string;
   if (!REPO_NAME.test(repo)) throw new UsageError(`not an <owner>/<repo>: ${repo}`);
@@ -155,6 +185,7 @@ function parseAttestArgs(argv: readonly string[]): AttestArgs | 'help' {
     if (!values.has(required)) throw new UsageError(`${required} is required`);
   }
   return {
+    mode: 'build',
     repo,
     release: values.get('--release') as string,
     previous: values.get('--previous') ?? null,
@@ -203,7 +234,7 @@ interface AttestInputs {
   gate: GateInput;
   claims: ClaimInput[];
   range: ReleaseRange | null;
-  report: WitanReport | null;
+  report: ReleaseReportInput | null;
 }
 
 function readAttestInputs(a: AttestArgs): AttestInputs {
@@ -213,7 +244,7 @@ function readAttestInputs(a: AttestArgs): AttestInputs {
     gate: parseInput('--gate', a.gate, parseGateRecord),
     claims: a.claims.map((c) => parseInput('--claim', c, parseClaimRecord)),
     range,
-    report: a.report === null ? null : parseInput('--report', a.report, parseCejelReport),
+    report: a.report === null ? null : parseInput('--report', a.report, readCejelReport),
   };
 }
 
@@ -223,10 +254,54 @@ const EXIT_MEANING: Readonly<Record<number, string>> = {
   2: 'none failed, but a row or entry could not be checked, or a merged pull request has no claim record',
 };
 
+/** A note when the record was built by another cejel version than this one: the certificate may then differ. */
+function versionNote(record: ReleaseRecord, version: string, a: RerenderArgs): string | null {
+  if (record.tool.name === 'cejel' && record.tool.version === version) return null;
+  const same =
+    record.tool.name === 'cejel'
+      ? ` For the same bytes, run: npx @cejel/cejel@${record.tool.version} attest --record ${a.record}${a.report === null ? '' : ` --report ${a.report}`} --out ${a.out}`
+      : '';
+  return `cejel attest: this record was built by ${record.tool.name} ${record.tool.version}; this is cejel ${version}. The certificate is made by the version that renders it, so it may differ from the one made with the record.${same}\n`;
+}
+
+/** Read the inputs and build or read the record. Throws UsageError for anything given wrong. */
+function prepare(a: AttestArgs | RerenderArgs, io: AttestIo): { record: ReleaseRecord; report: ReleaseReportInput | null } {
+  if (a.mode === 'record') {
+    const record = parseInput('--record', a.record, parseReleaseRecord);
+    const report = a.report === null ? null : parseInput('--report', a.report, readCejelReport);
+    try {
+      // Refuses a report the record does not name, and a missing one it does.
+      renderReleaseCertificate(record, { report });
+    } catch (e) {
+      if (e instanceof ReleaseInputError) throw new UsageError(e.message);
+      throw e;
+    }
+    const note = versionNote(record, io.version, a);
+    if (note !== null) io.stderr(note);
+    return { record, report };
+  }
+  const inputs = readAttestInputs(a);
+  const readAt = (io.now ?? (() => new Date()))().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const record = buildReleaseRecord({
+    repository: a.repo,
+    apiUrl: a.apiUrl,
+    readAt,
+    tool: { name: 'cejel', version: io.version },
+    release: a.release,
+    previous: a.previous,
+    range: inputs.range,
+    gate: inputs.gate,
+    claims: inputs.claims,
+    report: inputs.report,
+  });
+  return { record, report: inputs.report };
+}
+
 /** Run `cejel attest` with the arguments after `attest`. */
 export function runAttestCli(argv: readonly string[], io: AttestIo): number {
-  let a: AttestArgs;
-  let inputs: AttestInputs;
+  let a: AttestArgs | RerenderArgs;
+  let record: ReleaseRecord;
+  let report: ReleaseReportInput | null;
   try {
     const parsed = parseAttestArgs(argv);
     if (parsed === 'help') {
@@ -234,7 +309,7 @@ export function runAttestCli(argv: readonly string[], io: AttestIo): number {
       return 0;
     }
     a = parsed;
-    inputs = readAttestInputs(a);
+    ({ record, report } = prepare(a, io));
   } catch (e) {
     if (e instanceof UsageError) {
       io.stderr(`cejel attest: ${e.message}\n\n${ATTEST_USAGE}`);
@@ -247,22 +322,10 @@ export function runAttestCli(argv: readonly string[], io: AttestIo): number {
 
   try {
     refuseSymlinkedOutputs(a.out, RELEASE_OUTPUT_FILES, 'release output');
-    const readAt = (io.now ?? (() => new Date()))().toISOString().replace(/\.\d{3}Z$/, 'Z');
-    const record = buildReleaseRecord({
-      repository: a.repo,
-      apiUrl: a.apiUrl,
-      readAt,
-      tool: { name: 'cejel', version: io.version },
-      release: a.release,
-      previous: a.previous,
-      range: inputs.range,
-      gate: inputs.gate,
-      claims: inputs.claims,
-    });
     const decoder = new TextDecoder();
     const { bytes, sha256 } = serializeReleaseRecord(record);
     const statement = serializeReleaseStatement(buildReleaseStatement(record));
-    const options = { report: inputs.report };
+    const options = { report };
 
     // Written whatever the result: record, never stop.
     writeOutputFiles(

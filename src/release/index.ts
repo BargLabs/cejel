@@ -17,6 +17,7 @@ export {
   buildReleaseStatement,
   parseClaimRecord,
   parseGateRecord,
+  parseReleaseRecord,
   releaseResult,
   serializeReleaseRecord,
   serializeReleaseStatement,
@@ -55,5 +56,6 @@ export { RELEASE_REASONS, releaseReason } from './reasons.js';
 export type { Reason } from './reasons.js';
 export { ReleaseInputError } from './errors.js';
 export { canonicalize } from './canonical.js';
-export { parseCejelReport } from './report-input.js';
+export { parseCejelReport, readCejelReport } from './report-input.js';
+export type { ReleaseReportInput } from './report-input.js';
 export { RELEASE_STANDARDS_MAPPING, RELEASE_STANDARDS_NOTICE, SLSA_SOURCE_REQUIREMENTS_URL } from './standards.js';

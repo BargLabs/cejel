@@ -19,6 +19,8 @@
 
 import { createHash } from 'node:crypto';
 
+import { z } from 'zod';
+
 import { canonicalize } from './canonical.js';
 import { ReleaseInputError } from './errors.js';
 import type { ReadLogEntry } from './github-client.js';
@@ -115,6 +117,12 @@ export interface ReleaseRecordInputs {
   range: ReleaseRange | null;
   gate: GateInput;
   claims: ClaimInput[];
+  /**
+   * Cejel's report for the codebase rating section, by its file name and the SHA-256 of its bytes
+   * (readCejelReport gives both). Null or absent when none was given. The certificate must be
+   * rendered with this same report, or with none when this is null.
+   */
+  report?: { name: string; sha256: string } | null;
 }
 
 export interface CarriedClaim {
@@ -176,6 +184,8 @@ export interface ReleaseRecord {
     otherRepository: CarriedClaim[];
   };
   rows: RecordRow[];
+  /** Cejel's report shown in the codebase rating section, by name and SHA-256; null when none was given. */
+  report: { name: string; sha256: string } | null;
   summary: {
     gate: { pass: number; fail: number; unverifiable: number; context: number };
     claim: { pass: number; fail: number; unverifiable: number };
@@ -349,6 +359,7 @@ export function releaseResult(summary: Omit<ReleaseRecord['summary'], 'result'>)
 
 /** A producer name: 1 to 80 characters, no control characters, no leading or trailing space. */
 const PRODUCER_NAME = /^(?! )[^\x00-\x1f\x7f]{1,80}(?<! )$/;
+const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 /** Build the release record from parsed inputs. The same inputs give the same value, whatever order the claims come in. */
 export function buildReleaseRecord(inputs: ReleaseRecordInputs): ReleaseRecord {
@@ -356,6 +367,10 @@ export function buildReleaseRecord(inputs: ReleaseRecordInputs): ReleaseRecord {
   const producer = inputs.producer ?? null;
   if (producer !== null && !PRODUCER_NAME.test(producer)) {
     throw new ReleaseInputError('producer must be 1 to 80 characters, with no control characters and no leading or trailing space');
+  }
+  const report = inputs.report ?? null;
+  if (report !== null && (report.name.length === 0 || !SHA256_HEX.test(report.sha256))) {
+    throw new ReleaseInputError('report must have a name and the SHA-256 of its bytes, as readCejelReport gives them');
   }
   const given = inputs.range !== null;
   const range = inputs.range ?? rangeNotGiven(inputs);
@@ -466,6 +481,7 @@ export function buildReleaseRecord(inputs: ReleaseRecordInputs): ReleaseRecord {
       otherRepository,
     },
     rows,
+    report: report === null ? null : { name: report.name, sha256: report.sha256 },
     summary: { ...counts, result },
     exitCode: RELEASE_RESULT_EXIT_CODES[result],
   };
@@ -506,7 +522,8 @@ export function webUrlFor(apiUrl: string): string | null {
  * - the release commit, by `gitCommit`, named `git+<web URL>/<owner>/<repo>`; left out when the
  *   release commit is not known, or when the web URL behind the API URL cannot be told;
  * - the gate record input, by the SHA-256 of its bytes;
- * - each claim record input, by the SHA-256 of its bytes, in order of digest.
+ * - each claim record input, by the SHA-256 of its bytes, in order of digest;
+ * - Cejel's report, when one was given, by the SHA-256 of its bytes.
  *
  * Nothing here signs. A signer wraps this Statement in a DSSE envelope with payload type
  * `application/vnd.in-toto+json`.
@@ -521,10 +538,161 @@ export function buildReleaseStatement(record: ReleaseRecord): ReleaseRecordState
   const c = record.claim;
   const claims = [...c.entries.flatMap((e) => e.records), ...c.outsideRange, ...c.otherRepository].sort(byRecord);
   for (const r of claims) subject.push({ name: r.name, digest: { sha256: r.sha256 } });
+  if (record.report !== null) subject.push({ name: record.report.name, digest: { sha256: record.report.sha256 } });
   return { _type: STATEMENT_TYPE, subject, predicateType: RELEASE_RECORD_PREDICATE_TYPE, predicate: record };
 }
 
 /** The Statement's exact bytes: RFC 8785 canonical JSON, UTF-8. */
 export function serializeReleaseStatement(statement: ReleaseRecordStatement): Uint8Array {
   return textEncoder.encode(canonicalize(statement));
+}
+
+// ---- reading a stored record --------------------------------------------------------------------
+
+const reasonSchema = z.object({ code: z.string(), message: z.string(), subjects: z.array(z.string()).optional() }).strict();
+const verdictSchema = z.enum(['pass', 'fail', 'unverifiable']);
+const readStateSchema = z.enum(['read', 'not_permitted', 'error']);
+const refSchema = z.object({ ref: z.string(), commitSha: z.string().nullable() }).strict();
+const carriedClaimSchema = z
+  .object({
+    name: z.string(),
+    sha256: z.string().regex(SHA256_HEX),
+    predicateType: z.string(),
+    repository: z.string(),
+    pullRequest: z.number().int(),
+    headSha: z.string(),
+    forge: z.object({ kind: z.string(), host: z.string() }).strict().optional(),
+    verdict: verdictSchema,
+    claims: z.array(z.unknown()),
+  })
+  .strict();
+const countsSchema = z.object({ pass: z.number().int(), fail: z.number().int(), unverifiable: z.number().int() }).strict();
+
+const releaseRecordSchema = z
+  .object({
+    format: z.literal(RELEASE_RECORD_FORMAT),
+    tool: z.object({ name: z.string(), version: z.string() }).strict(),
+    producer: z.string().regex(PRODUCER_NAME).nullable(),
+    repository: z.string(),
+    apiUrl: z.string(),
+    readAt: z.string(),
+    release: refSchema,
+    range: z
+      .object({
+        given: z.boolean(),
+        status: z.enum(['read', 'incomplete', 'unread']),
+        basis: z.enum(['previous_flag', 'nearest_earlier_tag', 'release_commit_only']).nullable(),
+        previous: refSchema.nullable(),
+        commits: z.array(z.string()).nullable(),
+        failures: z.array(
+          z.object({ endpoint: z.string(), state: readStateSchema, status: z.number().nullable(), errorKind: z.string().optional() }).strict(),
+        ),
+        reads: z.array(
+          z
+            .object({
+              endpoint: z.string(),
+              state: readStateSchema,
+              status: z.number().nullable(),
+              pages: z.number().optional(),
+              absent: z.boolean().optional(),
+              errorKind: z.string().optional(),
+              partial: z.literal(true).optional(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+    gate: z
+      .object({
+        name: z.string(),
+        sha256: z.string().regex(SHA256_HEX),
+        input: z.enum(['record', 'statement']),
+        format: z.string(),
+        repository: z.string(),
+        commitSha: z.string().nullable(),
+        rows: z.array(z.object({ id: z.string(), status: z.enum(['pass', 'fail', 'unverifiable', 'context']) }).passthrough()),
+      })
+      .strict(),
+    claim: z
+      .object({
+        pullRequests: z.number().int().nullable(),
+        entries: z.array(
+          z
+            .object({
+              pullRequest: z.number().int(),
+              mergeCommitSha: z.string().nullable(),
+              inRange: z.literal(true).nullable(),
+              status: verdictSchema,
+              reasons: z.array(reasonSchema),
+              records: z.array(carriedClaimSchema),
+            })
+            .strict(),
+        ),
+        outsideRange: z.array(carriedClaimSchema),
+        otherRepository: z.array(carriedClaimSchema),
+      })
+      .strict(),
+    rows: z.array(
+      z
+        .object({
+          id: z.enum(['gate_record_repository', 'gate_record_commit', 'claim_records_repository', 'release_range']),
+          status: verdictSchema,
+          reasons: z.array(reasonSchema),
+          context: z.array(z.string()),
+        })
+        .strict(),
+    ),
+    report: z.object({ name: z.string().min(1), sha256: z.string().regex(SHA256_HEX) }).strict().nullable(),
+    summary: z
+      .object({
+        gate: countsSchema.extend({ context: z.number().int() }).strict(),
+        claim: countsSchema,
+        record: countsSchema,
+        result: z.enum(['failed', 'not_known', 'holds']),
+      })
+      .strict(),
+    exitCode: z.union([z.literal(0), z.literal(1), z.literal(2)]),
+  })
+  .strict();
+
+const ROW_ORDER: readonly RecordRowId[] = ['gate_record_repository', 'gate_record_commit', 'claim_records_repository', 'release_range'];
+
+/**
+ * Read a stored release record (release-record.json), to render its certificate again.
+ *
+ * Refused, never rendered from: anything that is not this format's record; a record whose bytes are
+ * not its own canonical JSON (so not the bytes that were written and hashed); and a record whose
+ * counts, result, exit code, claim entries or own rows do not follow from its contents by the
+ * rules that built it. Gate rows and claim records are the inputs' own and are carried as they are.
+ */
+export function parseReleaseRecord(bytes: Uint8Array, name: string): ReleaseRecord {
+  const doc = parseJson(bytes, name);
+  const parsed = releaseRecordSchema.safeParse(doc);
+  if (!parsed.success) throw new ReleaseInputError(`${name} is not a ${RELEASE_RECORD_FORMAT} release record`);
+  const text = new TextDecoder().decode(bytes);
+  if (canonicalize(doc) !== text) {
+    throw new ReleaseInputError(`${name} is not a release record as cejel writes it: its bytes are not its canonical JSON`);
+  }
+  const record = doc as ReleaseRecord;
+  const inconsistent = (what: string) => new ReleaseInputError(`${name} does not hold together: ${what}`);
+
+  if (record.rows.map((r) => r.id).join() !== ROW_ORDER.join()) throw inconsistent('its own rows are not the four rows in order');
+  for (const r of record.rows) {
+    if (r.status !== (r.reasons.length === 0 ? 'pass' : 'unverifiable')) throw inconsistent(`row ${r.id} has the wrong status for its reasons`);
+  }
+  for (const e of record.claim.entries) {
+    const expected = entry(e.pullRequest, e.mergeCommitSha, e.inRange, e.records);
+    if (canonicalize(expected) !== canonicalize(e)) throw inconsistent(`the entry for pull request #${e.pullRequest} does not follow from its claim records`);
+  }
+  const countGate = (s: GateStatus) => record.gate.rows.filter((r) => r.status === s).length;
+  const count = (list: Array<{ status: Verdict }>, s: Verdict) => list.filter((x) => x.status === s).length;
+  const counts: Omit<ReleaseRecord['summary'], 'result'> = {
+    gate: { pass: countGate('pass'), fail: countGate('fail'), unverifiable: countGate('unverifiable'), context: countGate('context') },
+    claim: { pass: count(record.claim.entries, 'pass'), fail: count(record.claim.entries, 'fail'), unverifiable: count(record.claim.entries, 'unverifiable') },
+    record: { pass: count(record.rows, 'pass'), fail: count(record.rows, 'fail'), unverifiable: count(record.rows, 'unverifiable') },
+  };
+  const summary = { ...counts, result: releaseResult(counts) };
+  if (canonicalize(summary) !== canonicalize(record.summary)) throw inconsistent('its counts or result do not follow from its rows and entries');
+  if (record.exitCode !== RELEASE_RESULT_EXIT_CODES[summary.result]) throw inconsistent('its exit code is not the one for its result');
+  return record;
 }

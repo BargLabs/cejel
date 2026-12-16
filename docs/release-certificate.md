@@ -47,7 +47,7 @@ cejel attest <owner>/<repo> --release <tag|sha> --gate <file> --out <dir>
 | `--gate` | the gate record (required) |
 | `--claim` | a claim record; give one per pull request (repeatable) |
 | `--range` | the release range (see below) |
-| `--report` | Cejel's own `report.json` for the repository at the release commit, for the codebase rating |
+| `--report` | Cejel's own `report.json` for the repository at the release commit, for the codebase rating; the record names it by the SHA-256 of its bytes |
 | `--api-url` | the GitHub API URL the inputs came from; it names the release commit in the Statement (default `https://api.github.com`) |
 | `--out` | the output directory (required) |
 
@@ -138,8 +138,45 @@ Below the first page, each section is built only from the record and Cejel's own
    given: hosted never reads the code, so the report comes from a Cejel scan run where the code is,
    at the release commit.
 
+The record names the report it was built with, by file name and the SHA-256 of its bytes, in its
+`report` field (null when none was given), and the Statement lists it as a subject. The rating is
+therefore bound to the record, and to any signature over it. The certificate is rendered only with
+that report: a different report, or none when the record names one, is refused. The section shows
+the report's name and SHA-256.
+
 The terminal block prints the same four lists, the counts and the rating line. The same record and
-report give the same certificate, byte for byte.
+report, rendered by the same cejel version, give the same certificate, byte for byte.
+
+## Rendering a stored record again (`--record`)
+
+```bash
+npx @cejel/cejel@<version> attest --record release-record.json --report report.json --out again
+```
+
+`--record` reads a stored `release-record.json`, one made by a service such as Darz Hosted
+included, and writes the same four files from it. It takes only `--report` and `--out`; the
+repository, the release and every input are the record's. Give `--report` exactly when the record
+names a report (its `report` field), with the same file.
+
+It refuses (exit 64, nothing written) a record that:
+
+- is not a `cejel-release-record-0.1` record, or has a field the format does not have;
+- is not byte for byte its own RFC 8785 canonical JSON, so not the bytes that were written and
+  hashed (a pretty-printed copy, or one with a trailing newline, is refused);
+- does not hold together: its counts, result or exit code do not follow from its rows and entries,
+  a claim entry's status does not follow from its claim records, or one of its own rows has the
+  wrong status for its reasons.
+
+It does not check a signature. Hosted signs the Statement; check that signature with the tool it
+names, against the `release-record.intoto.json` this writes, which has the same bytes as the
+Statement that was signed.
+
+`release-record.json` is written back byte for byte, so its `.sha256` and the Statement are the
+same too. The certificate is made by the cejel version that renders it. Run the version the record
+names in `tool.version`, and the certificate has the same bytes as the one made with the record.
+Another version still renders it, says on stderr which version built the record and that the
+certificate may differ, and prints the `npx @cejel/cejel@<version>` command that gives the same
+bytes. The exit code is the record's.
 
 ## A certificate produced by a service
 
@@ -195,8 +232,8 @@ What the gate check reads for each requirement:
 | `certificate.html` | the release certificate |
 
 The Statement's subjects are the release commit (by `gitCommit`, when it is known and the web URL
-behind the API URL can be told), the gate record input and each claim record input (by the SHA-256
-of their bytes). `cejel attest` signs nothing. A signer wraps the Statement in a DSSE envelope with
+behind the API URL can be told), the gate record input, each claim record input and, when one was
+given, Cejel's report (by the SHA-256 of their bytes). `cejel attest` signs nothing. A signer wraps the Statement in a DSSE envelope with
 payload type `application/vnd.in-toto+json`.
 
 ## Exit codes
@@ -212,7 +249,9 @@ payload type `application/vnd.in-toto+json`.
 ## The library: `@cejel/cejel/release`
 
 For hosted and any other caller. Every export is pure, with no file, process or network access:
-`parseGateRecord`, `parseClaimRecord`, `parseReleaseRange`, `parseCejelReport`, `buildReleaseRecord`,
+`parseGateRecord`, `parseClaimRecord`, `parseReleaseRange`, `parseCejelReport`, `readCejelReport`
+(the report with the SHA-256 of its bytes, as `buildReleaseRecord` and `renderReleaseCertificate`
+take it), `parseReleaseRecord` (a stored record, checked as `--record` checks it), `buildReleaseRecord`,
 `serializeReleaseRecord`, `buildReleaseStatement`, `serializeReleaseStatement`,
 `renderReleaseCertificate`, `renderReleaseTerminal`, `buildReleaseFirstPage`, and `readReleaseRange`,
 which reads GitHub with GET requests only, through the fetch function it is given.
