@@ -49,6 +49,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `readReleaseRangeFile`). A range file is refused when a commit-SHA ref resolves to another commit
   or when its commits leave out the release commit. The `npx` command printed for another cejel
   version appears only when the record's version is plain semver, with its paths quoted (#783).
+  The format keeps its name, `cejel-release-record-0.1`, because it was not yet released
+  (operator ruling, 16 Dec 2026). A 0.1 record stored before this change is refused by `--record`
+  and must be built again.
 
 - **Prospective rubric v28, `witan-rubric-v28-prospective-2026-11-20`: v27 plus three A1 readings.**
   It is selectable with `--rubric-pin` and is never the default; v17 stays the default, and v17

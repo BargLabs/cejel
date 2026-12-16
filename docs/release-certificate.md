@@ -100,6 +100,10 @@ record at the merged head is `unverifiable`. When the merged head is not known, 
 range, the range does not list the pull request, or it lists no head commit, the entry is
 `unverifiable` (`merged_head_not_known`) whatever its records say.
 
+Operator ruling, 16 Dec 2026: a failing claim record made at another head, or with no merged head
+known, gives no verdict either. The release is then `not_known` (exit 2), not `failed`, because a
+failure about code that was never merged is not a finding about the release. It is never `holds`.
+
 ### Reason codes
 
 | Code | Meaning |
