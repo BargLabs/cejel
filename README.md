@@ -437,10 +437,11 @@ prints that boundary on every successful verification.
 ## Release certificate
 
 `cejel attest` builds one release record from a release's gate record (from Darz) and its claim
-records (from Dunstan), and writes it with the release certificate:
+records (from Dunstan), and writes it with the release certificate. It is not in 0.6.12; it ships
+in the release after it:
 
 ```bash
-npx @cejel/cejel attest owner/repo --release v1.1.0 --previous v1.0.0 \
+npx @cejel/cejel@latest attest owner/repo --release v1.1.0 --previous v1.0.0 \
   --gate darz-record.json --claim pr-12.json --claim pr-13.json \
   --range range.json --report .cejel/report.json --out release
 ```
