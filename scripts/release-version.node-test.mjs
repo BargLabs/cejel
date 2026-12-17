@@ -96,6 +96,9 @@ const GIT_ENV = {
   GIT_COMMITTER_EMAIL: 'release-test@example.invalid',
 };
 const RC = '0.7.0-rc.1';
+// A final version the tree is never at: a bump to the current version is a no-op the script refuses,
+// so a literal next version breaks these tests in the release that ships it (0.7.0, #786).
+const FINAL = '99.0.0';
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, env: GIT_ENV, encoding: 'utf8' }).trim();
 
@@ -209,8 +212,8 @@ test('the rule refuses a commit whose parent is on another branch, not on main',
 
 test('the rule refuses a final version: a final version is released from main, never from a release branch', () => {
   const { work } = scratchRepo();
-  const commit = bumpCommit(work, '0.7.0');
-  assert.throws(() => check(work, commit, '0.7.0'), /0\.7\.0 is a final version/);
+  const commit = bumpCommit(work, FINAL);
+  assert.throws(() => check(work, commit, FINAL), /99\.0\.0 is a final version/);
 });
 
 test('the rule refuses a version that is not the grammar, and a ref that is not a commit', () => {
@@ -312,8 +315,8 @@ test('the command line runs through a symlinked directory, as the gate runs a co
 test('the gate keeps the ancestry check for a final version', () => {
   const { work, main } = scratchRepo();
   assert.equal(runGate(work, '0.6.8', main).status, 0);
-  const offMain = bumpCommit(work, '0.7.0');
-  const refused = runGate(work, '0.7.0', offMain);
+  const offMain = bumpCommit(work, FINAL);
+  const refused = runGate(work, FINAL, offMain);
   assert.notEqual(refused.status, 0);
-  assert.match(refused.stderr, /v0\.7\.0 is not an ancestor of origin\/main/);
+  assert.match(refused.stderr, /v99\.0\.0 is not an ancestor of origin\/main/);
 });
