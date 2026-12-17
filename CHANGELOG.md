@@ -16,6 +16,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-16
+
 ### Added
 
 - **`cejel attest`: the release record and the release certificate.** It builds one record,
@@ -29,7 +31,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   counts and Cejel's own codebase rating. Offline: the release range is given as a file. A new
   library entry, `@cejel/cejel/release`, exports the same functions for a Cloudflare Worker with
   `nodejs_compat`, including `readReleaseRange`, which takes the caller's fetch. Ported from
-  BargLabs/darz-dev#108, which is not merged. A record built by a service names it as
+  BargLabs/darz-dev#108 (merged 16 Dec 2026). A record built by a service names it as
   `producer` (Darz hosted, say), and its certificate is still a Cejel release certificate, with a
   "Produced by" line. The record names Cejel's report by the SHA-256 of its bytes, and the
   certificate is rendered only with that report. `cejel attest --record release-record.json` renders
