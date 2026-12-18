@@ -4,9 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { witanV27LfsPointerNotApplicablePrefix } from '../abstention.js';
 import { scoreRepoWithPublicCejel } from '../public-scan.js';
-import { a2ApplicabilityReadsPointerContent, isTestOrFixturePath, isV28NonProductionPath } from '../repo-signals.js';
+import { isTestOrFixturePath, isV28NonProductionPath } from '../repo-signals.js';
 import {
   WITAN_RUBRIC_VERSION_V17,
   WITAN_RUBRIC_VERSION_V23,
@@ -22,7 +21,6 @@ import {
   V28_ITEM_E_FIXTURES,
   V28_ITEM_E_NON_PRODUCTION_KEY_PATHS,
   V28_ITEM_E_PRODUCTION_KEY_PATHS,
-  V28_ITEM_F_UNREAD_POINTER_PATHS,
   type V28A2PemLfsFixture,
   v28ItemEHistoryFixtureName,
   v28ItemETreeFixtureName,
@@ -31,8 +29,7 @@ import { v28Rises } from './v28-rises.js';
 
 // goal_cejel_v28_a2_pem_context_and_lfs_2026-12-09 (operator rulings of 8 and 9 Dec 2026). The card's
 // item A is the v28 declaration's A2 item E: a PEM private key at a test, demo, example, vendored or
-// CI path is informational and does not make A2 applicable. The card's item B is A2 item F: a scored
-// A2 survives Git LFS pointers A2 never reads. Synthetic repositories and paths only.
+// CI path is informational and does not make A2 applicable. Item F was withdrawn after review.
 
 const V17 = WITAN_RUBRIC_VERSION_V17;
 const V23 = WITAN_RUBRIC_VERSION_V23;
@@ -252,48 +249,27 @@ describe('item E: the boundaries', () => {
   });
 });
 
-describe('item F: a scored A2 survives Git LFS pointers it never reads', () => {
-  it('A2 reads none of the pointer types the fixture uses, and does read the implementation file', () => {
-    for (const path of V28_ITEM_F_UNREAD_POINTER_PATHS) {
-      expect(a2ApplicabilityReadsPointerContent(path), path).toBe(false);
+describe('asset-named files can contain credentials', () => {
+  it('finds a secret in hydrated content and abstains when that content is an LFS pointer', () => {
+    const hydrated = a2('v28-a2f-asset-secret-hydrated', V28);
+    expect(hydrated.status).toBe('critical');
+    expect(hydrated.findings.some(({ evidence }) => evidence.path === 'assets/logo.png')).toBe(true);
+    const pointer = a2('v28-a2f-asset-secret-pointer', V28);
+    expect(pointer.status).toBe('insufficient_data');
+    expect(pointer.evidence.some(({ path, label }) => path === 'assets/logo.png' && label === WITAN_LFS_POINTER_CITATION_LABEL)).toBe(true);
+  });
+
+  it('also abstains on the original asset-pointer and source-pointer fixtures', () => {
+    for (const name of ['v28-a2f-scored-with-unread-pointers', 'v28-a2f-scored-with-unread-pointers-and-source-pointer']) {
+      expect(a2(name, V28).status, name).toBe('insufficient_data');
     }
-    expect(a2ApplicabilityReadsPointerContent('src/crypto/hmac.js')).toBe(true);
-  });
-
-  it('under v27 A2 abstains on the pointers', () => {
-    expect(a2('v28-a2f-scored-with-unread-pointers', V27).status).toBe('insufficient_data');
-  });
-
-  it("under v28 A2 keeps the control's score and status, cites the pointers and names them in one sentence", () => {
-    const name = 'v28-a2f-scored-with-unread-pointers';
-    const kept = a2(name, V28);
-    const control = a2('v28-a2f-scored-control', V28);
-    expect(kept.status).toBe(control.status);
-    expect(kept.score).toBe(control.score);
-    expect(kept.metrics).toEqual(control.metrics);
-    const cited = kept.evidence.filter(({ label }) => label === WITAN_LFS_POINTER_CITATION_LABEL).map(({ path }) => path);
-    expect(cited).toEqual([...V28_ITEM_F_UNREAD_POINTER_PATHS].sort((left, right) => left.localeCompare(right)));
-    const sentences = (kept.disclosures ?? []).filter((text) => text.startsWith(witanV27LfsPointerNotApplicablePrefix('A2')));
-    expect(sentences).toHaveLength(1);
-    for (const path of V28_ITEM_F_UNREAD_POINTER_PATHS) expect(sentences[0]).toContain(path);
-    expect(sentences[0]).toContain('None is a file A2 reads');
-    expect(score(name, V28).contentReadSummary?.affectedCriteria ?? []).not.toContain('A2');
-  });
-
-  it('with one pointer at an implementation file, v28 abstains as v27 does', () => {
-    const name = 'v28-a2f-scored-with-unread-pointers-and-source-pointer';
-    expect(a2(name, V27).status).toBe('insufficient_data');
-    expect(a2(name, V28).status).toBe('insufficient_data');
   });
 });
 
-// Every fixture here on which v28 scores above v27, with the item that raises it. Item C (21 Nov)
-// raises A2 by the not-applicable exit where a production-path key is A2's only surface; item F
-// keeps a scored A2 that v27 abstains. Item E never raises v28 above v27.
-export const V28_A2_PEM_LFS_DECLARED_RISES: Readonly<Record<string, 'C' | 'F'>> = {
+// Item C raises A2 by the not-applicable exit where a production-path key is its only surface.
+export const V28_A2_PEM_LFS_DECLARED_RISES: Readonly<Record<string, 'C'>> = {
   ...Object.fromEntries(V28_ITEM_E_PRODUCTION_KEY_PATHS.map((path) => [v28ItemETreeFixtureName(path), 'C'])),
   'v28-a2e-tree-fixture-key-then-production-key': 'C',
-  'v28-a2f-scored-with-unread-pointers': 'F',
 };
 
 describe('no rise above v27 except by a declared item', () => {

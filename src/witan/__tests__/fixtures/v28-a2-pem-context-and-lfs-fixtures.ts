@@ -158,11 +158,20 @@ const UNREAD_POINTERS: Readonly<Record<string, string>> = {
   'assets/logo.png': lfsPointerFor('PNG image bytes'),
 };
 
-/** Item F: a scored A2 beside Git LFS pointers. */
+// A synthetic credential under an asset extension, used with and without its LFS pointer.
+const ASSET_SECRET = `STRIPE_SECRET_KEY = "${['sk', 'liveFIXTUREonly0000abcdEFGH1234ijklMNOP'].join('-')}"\n`;
+
 export const V28_ITEM_F_FIXTURES: readonly V28A2PemLfsFixture[] = [
   {
-    // A2 scored (an .env template and a .gitignore .env rule), and every pointer is at a file A2
-    // does not read: v27 abstains; v28 keeps the scored A2.
+    name: 'v28-a2f-asset-secret-hydrated',
+    commits: [{ ...LIBRARY_SOURCE, ...SURFACE, 'assets/logo.png': ASSET_SECRET }],
+  },
+  {
+    name: 'v28-a2f-asset-secret-pointer',
+    commits: [{ ...LIBRARY_SOURCE, ...SURFACE, 'assets/logo.png': lfsPointerFor(ASSET_SECRET) }],
+  },
+  {
+    // A2 has a ratable surface, but the asset-named pointers can hide text read by the secret scan.
     name: 'v28-a2f-scored-with-unread-pointers',
     commits: [{ ...LIBRARY_SOURCE, ...SURFACE, '.gitignore': '.env\nnode_modules\n', ...UNREAD_POINTERS }],
   },

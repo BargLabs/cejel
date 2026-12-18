@@ -184,13 +184,11 @@ describe('v28 declared scope', () => {
     expect(block).toContain('readV28A5ClaimStatus');
     expect(block).toContain('the third way v28 may score above v27');
     // goal_cejel_v28_a2_pem_context_and_lfs_2026-12-09: A2 item E narrows item C and never raises v28;
-    // A2 item F is the fourth way v28 may score above v27.
+    // A2 item F was withdrawn after review.
     expect(block).toContain('A2 item E (16 Dec 2026)');
     expect(block).toContain('isV28NonProductionPath');
     expect(block).toContain('item E only narrows item C, so it never raises v28 above v27');
-    expect(block).toContain('A2 item F (16 Dec 2026)');
-    expect(block).toContain('lfsPointerKeepsScoredA2');
-    expect(block).toContain('the fourth way v28 may score above v27');
+    expect(block).toContain('A2 item F was withdrawn before merge');
     expect(block).toContain('leaderboard/RUBRIC_CHANGELOG.md');
     expect(block).toContain('The public default remains v17');
     expect(block).toContain('no precision or recall claim');

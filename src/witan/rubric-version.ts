@@ -785,16 +785,8 @@ export const WITAN_RUBRIC_VERSION_V27 = 'witan-rubric-v27-prospective-2026-10-19
 //     mock and mocks. Such a key never ends the scan, so it hides no secret v27 would find. Every
 //     other secret kind keeps isTestOrFixturePath, and v23 is unchanged;
 //     item E only narrows item C, so it never raises v28 above v27.
-//   - A2 item F (16 Dec 2026): a scored A2 whose only skipped reads are Git LFS pointer reads, none
-//     at a path a2ApplicabilityReadsPointerContent holds for (a .gitignore, an env file,
-//     implementation source, a credential-shaped path, or a file of a type Cejel reads as content),
-//     keeps its rating (`lfsPointerKeepsScoredA2`, beside v27's `lfsPointerKeepsScoredA3`), cites the
-//     pointers with v27's pointer citation label and adds one sentence naming them and saying none is
-//     a file A2 reads; v27 abstains there. A pointer A2 could read leaves the abstention as it is.
-//     Where this keeps a scored A2 that v27 abstains, v28 scores above v27: this is
-//     the fourth way v28 may score above v27, on A2 and the scores A2 feeds only, and each fixture
-//     that does is named in leaderboard/RUBRIC_CHANGELOG.md and pinned in
-//     src/witan/__tests__/v28-a2-pem-context-and-lfs.test.ts, whose no-rise test fails on any other rise.
+//   - A2 item F was withdrawn before merge: the secret scanner reads asset-named files as text,
+//     so their extensions cannot show that an LFS pointer is irrelevant to a scored A2.
 // The public default remains v17; callers must opt in explicitly. This declaration carries
 // no precision or recall claim, and no holdout or calibration has run.
 export const WITAN_RUBRIC_VERSION_V28 = 'witan-rubric-v28-prospective-2026-11-20';

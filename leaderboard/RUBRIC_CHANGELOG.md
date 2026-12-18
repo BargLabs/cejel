@@ -22,158 +22,16 @@ repository is not a standard, it is a rumor with a number attached — see this 
 README, "The public leaderboard: what we redact, what we exclude, and where we were wrong"
 section, which this changelog continues.
 
-## 2026-12-16 (v28 A2 PEM key context and Git LFS pointers) — under v28, a PEM private key at a test, demo, example, vendored or CI path is an info finding and does not make A2 applicable (A2 item E); a scored A2 keeps its rating beside Git LFS pointers it never reads (A2 item F); v17-v27 byte-identical; item E never raises v28 above v27; item F is the fourth way v28 may score above v27, on 4 fixtures; no fingerprint moved; no published score moved
+## 2026-12-16 (prospective v28 A2 PEM key context)
 
-**Status.** The third v28 card (operator rulings of 8 and 9 Dec;
-goal_cejel_v28_a2_pem_context_and_lfs_2026-12-09). The card's item A is the declaration's A2 item E
-and its item B is A2 item F. v28 stays prospective and selectable with `--rubric-pin` only; the
-default stays v17. No holdout or calibration ran, and this entry makes no precision or recall claim.
+Under v28, a PEM private key at a test, demo, example, vendored or CI path is an informational
+finding and does not make A2 applicable. The scan continues to look for other secrets. This change
+is prospective; no holdout or calibration ran, and the public default remains v17.
 
-**Why.** A2 item C (21 Nov) decides a matched PEM key's severity with the shared
-`isTestOrFixturePath`, which names whole directories (`test`, `fixtures`, `examples`, `demo` and
-similar) and a few file suffixes. Keys used as test or demo material often sit elsewhere: under
-`spec/`, in a folder whose name only contains such a word, in vendored third-party code, in a chart's
-`ci/` values, or in a file named for an example. Each was critical. Where such a key was A2's only
-surface, it also made A2 scored where v27 keeps it not applicable, before severity was assigned. And
-a scored A2 abstained on Git LFS pointers it never reads (audio, model weights, fonts, images),
-where v27's not-applicable rule and A3's scored rule already keep the result.
-
-**Change (v28 only, gated on `usesV28OwnReadings`).**
-
-- **A2 item E.** `isV28NonProductionPath` (exported) holds where `isTestOrFixturePath` holds; where
-  a directory is, case-insensitively, `3rdparty`, `third_party`, `third-party`, `thirdparty`,
-  `vendor` or `vendored`; where a directory is `ci`; or where a directory or the file name has a whole
-  word, split at `-`, `_`, `.`, whitespace, a lower-to-upper case change and a letter-digit change,
-  among test, tests, testing, testdata, spec, specs, fixture, fixtures, demo, demos, example,
-  examples, sample, samples, dummy, fake, mock and mocks. A PEM key at such a path, in the tree or in
-  history:
-  - is an info finding with the existing test/fixture wording for its place;
-  - is not a confirmed secret, so A2's applicability is v27's; a not-applicable v28 A2 still reports
-    its info findings (`scoreCriterion`, A2 only);
-  - never ends the scan: the file or blob is read on as v27 reads it, without the PEM grammar, so it
-    hides no secret v27 would find.
-
-  Every other secret kind keeps `isTestOrFixturePath`; `isTestOrFixturePath` and v23 are unchanged.
-- **A2 item F.** `lfsPointerKeepsScoredA2`, beside `lfsPointerKeepsScoredA3`: where A2's only
-  skipped reads are LFS pointer reads, A2 is scored, and no pointer path satisfies
-  `a2ApplicabilityReadsPointerContent` (reused, not copied), A2 keeps its rating, cites the pointers
-  with the existing pointer citation label and adds one sentence naming them. A pointer A2 could read
-  leaves the abstention as it is. The certificate lists the sentence while A2 is scored.
-
-**How it was measured.** `scripts/measure-v28-whole.mts`, the 2026-11-24 entry's driver, unchanged,
-on that entry's fixture set (every array exported by a `*-fixtures.ts` file) plus this change's 35,
-1,358 synthetic repositories (1,163 `commits`, 193 `files`, 2 `build`), and the 32 behaviour-corpus
-fixtures.
-
-- **Measured:** at `97a0d70fd` (this branch, items E and F).
-- **Baseline:** the same tree with main `1b6ffe664`'s `repo-signals.ts`, `scoring.ts`,
-  `certificate-presentation.ts` and `rubric-version.ts` checked out over it, and restored after.
-  Those four are the only source files this change touches outside `__tests__/`, so this is main's
-  scoring code with this branch's fixtures. Both outputs therefore carry the commit `97a0d70fd`.
-- **Runs:** each pass was run in four shards through the driver's own `--only`, every fourth fixture
-  name in sorted order, and the shards' outputs merged before `--compare`. The run was in a sandbox
-  where the driver could be started only from a test runner, so a small harness outside the
-  repository set the driver's arguments and imported it. 0 errors in either pass.
-
-**v17 to v27.** Synthetic: 14,927 of 14,927 reports byte-identical (11 rubrics on 1,357 fixtures; the
-symlink fixture is not compared, as before). Behaviour corpus: 352 of 352.
-
-**v28 on this branch against v28 at main (its previous self).** 1,336 identical; the symlink fixture
-not compared; 21 differ:
-
-| Fixture | Composite main / branch | Code trust main / branch | A2 main / branch | Item |
-| --- | --- | --- | --- | --- |
-| `v28-a2e-tree-spec-data-tls-server-key` | 0.6 / 0.5 | 0.7 / 0.4 | 1.4 critical / not applicable | E |
-| `v28-a2e-tree-src-unit-test-data-tls-key-pem` | 0.6 / 0.5 | 0.7 / 0.4 | 1.4 critical / not applicable | E |
-| `v28-a2e-tree-tools-tls2demo-server-key` | 0.6 / 0.5 | 0.7 / 0.4 | 1.4 critical / not applicable | E |
-| `v28-a2e-tree-web-localdemocerts-root-key` | 0.6 / 0.5 | 0.7 / 0.4 | 1.4 critical / not applicable | E |
-| `v28-a2e-tree-third-party-libtls-certs-ca-key` | 0.6 / 0.5 | 0.7 / 0.4 | 1.4 critical / not applicable | E |
-| `v28-a2e-tree-charts-app-ci-secret-values-yaml` | 0.6 / 0.4 | 0.6 / 0.3 | 1.4 critical / not applicable | E |
-| `v28-a2e-tree-modules-gateway-example-key-pem` | 0.6 / 0.5 | 0.7 / 0.4 | 1.4 critical / not applicable | E |
-| `v28-a2e-history-only-surface-spec-key` | 0.6 / 0.5 | 0.7 / 0.4 | 1.4 critical / not applicable | E |
-| `v28-a2e-history-spec-data-tls-server-key` | 0.6 / 0.9 | 0.7 / 1.3 | 1.4 critical / 3.2 verified | E |
-| `v28-a2e-history-src-unit-test-data-tls-key-pem` | 0.6 / 0.9 | 0.7 / 1.3 | 1.4 critical / 3.2 verified | E |
-| `v28-a2e-history-tools-tls2demo-server-key` | 0.6 / 0.9 | 0.7 / 1.3 | 1.4 critical / 3.2 verified | E |
-| `v28-a2e-history-web-localdemocerts-root-key` | 0.6 / 0.9 | 0.7 / 1.3 | 1.4 critical / 3.2 verified | E |
-| `v28-a2e-history-third-party-libtls-certs-ca-key` | 0.6 / 0.9 | 0.7 / 1.3 | 1.4 critical / 3.2 verified | E |
-| `v28-a2e-history-charts-app-ci-secret-values-yaml` | 0.6 / 0.9 | 0.7 / 1.3 | 1.4 critical / 3.2 verified | E |
-| `v28-a2e-history-modules-gateway-example-key-pem` | 0.6 / 0.9 | 0.7 / 1.3 | 1.4 critical / 3.2 verified | E |
-| `v28-a2e-tree-spec-key-beside-surface` | 0.6 / 0.9 | 0.7 / 1.3 | 1.4 critical / 3.2 verified | E |
-| `v28-a2e-tree-fixture-key-then-production-key` | 0.6 / 0.6 | 0.7 / 0.7 | 1.4 critical / 1.4 critical | E (finding cites the production key) |
-| `v28-a2f-scored-with-unread-pointers` | 0.4 / 1.0 | 0.3 / 1.5 | insufficient data / 3.6 verified | F |
-| `lfs-a2-history-env-with-audio-and-model-pointers` | 1.3 / 1.7 | 1.0 / 1.7 | insufficient data / 2.8 warning | F |
-| `a3-strong-helm-icon-pointer` | 1.7 / 2.0 | 1.5 / 2.1 | insufficient data / 3.2 verified | F |
-| `a3-strong-web-image-pointer` | 1.7 / 2.0 | 1.5 / 2.1 | insufficient data / 3.2 verified | F |
-
-- **Lower: 8**, all item E: a non-production key that was A2's only surface no longer makes A2
-  scored, which returns A2 to v27's not-applicable result.
-- **Higher: 12.** 8 by item E, where A2 had another surface and the non-production key's critical
-  finding becomes info; 4 by item F.
-- **Evidence or findings only: 1** (`v28-a2e-tree-fixture-key-then-production-key`): the critical
-  finding now cites the production key that the fixture key earlier in the scan used to hide.
-- Every verdict is unchanged except `lfs-a2-history-env-with-audio-and-model-pointers`, unverified to
-  at_risk, by item F.
-
-**v28 against v27 on this branch.**
-
-| Set | Identical | Evidence only | Info-finding counts only | Lower | Higher |
-| --- | --- | --- | --- | --- | --- |
-| Synthetic (1,358) | 1,279 | 16 | 31 | 9 | 23 |
-| Behaviour corpus (32) | 31 | 1 | 0 | 0 | 0 |
-
-These reconcile with the 2026-11-24 entry (1,275 / 18 / 15 / 3 / 12 on 1,323):
-
-- **Info-finding counts only, +16:** the 14 non-production key fixtures and
-  `v28-a2e-history-only-surface-spec-key` and `v28-a2e-tree-spec-key-beside-surface`, each by item E:
-  v27's result plus the info finding.
-- **Lower, +6:** the six production-path history fixtures, by item C (critical, as before item E).
-- **Higher, +11:**
-  - by item C, the not-applicable exit: the six production-path tree fixtures
-    (`config/site.key`, `ssl/server.key`, `deploy/k8s/resource/server.key`,
-    `src/attestation/signing.pem`, `latest/server.key`, `site/testimonials/key.pem`) and
-    `v28-a2e-tree-fixture-key-then-production-key`;
-  - by item F: `v28-a2f-scored-with-unread-pointers`,
-    `lfs-a2-history-env-with-audio-and-model-pointers`, `a3-strong-helm-icon-pointer` and
-    `a3-strong-web-image-pointer`. The last two leave the evidence-only column (A3 item A cites their
-    covering sources), which is why it falls from 18 to 16, and `lfs-a2-history-env-with-audio-and-model-pointers`
-    leaves the identical column.
-- **Identical, +5 net:** five new fixtures are identical (`v28-a2e-tree-docs-testimonials-key-pem`,
-  `v28-a2e-history-docs-testimonials-key-pem`, `v28-a2e-default-admin-in-spec`,
-  `v28-a2f-scored-control`, `v28-a2f-scored-with-unread-pointers-and-source-pointer`), less the one
-  existing fixture item F moved.
-
-**The rise rule.** The driver's readers name A2 item C for every fixture with a PEM finding, but
-cannot see item F, so its four rises are named here by hand. Two of them the driver files under A3
-item A, because the same fixtures also show A3 item A's citations; the A2 rise is item F's.
-
-- **v28 above v27 on a fixture no declared reading reaches:** 0 of 1,390.
-- **Item E** raises nothing over v27: on every fixture it reaches, v28's scores are v27's plus an info
-  finding.
-- **Item F** raises A2, and with it code trust and the composite. On
-  `lfs-a2-history-env-with-audio-and-model-pointers` it also moves the verdict from unverified to
-  at_risk; on the other three no verdict moves.
-- `v28-a2-pem-context-and-lfs.test.ts` pins each rise with its item and fails on any other rise, the
-  not-applicable exit included. `v27-lfs-pointer-citation.test.ts` lists
-  `lfs-a2-history-env-with-audio-and-model-pointers` as reached by item F.
-
-**Fingerprint.** No pin moved. The behaviour corpus is 384 of 384 byte-identical to main under all 12
-rubrics, so v28's fingerprint is unchanged
-(`rubric-behaviour-fingerprint.test.ts` passes against the committed pin).
-
-**Fixtures and tests.** Committed red first at `ffd77f35a`: `v28-a2-pem-context-and-lfs.test.ts`,
-with 35 synthetic repositories in `fixtures/v28-a2-pem-context-and-lfs-fixtures.ts` (28 item E
-path fixtures, 4 more item E shapes, 3 item F); 12 of its 20 tests failed against main.
-`v28-declared-scope.test.ts` pins the declaration's two new dated items and the fourth way.
-`settling-criteria-disclosure-budget-612.test.ts` reviews the new disclosure site and its call,
-reached at its budget by a fixture scored under v28.
-
-One path in the card's list does not show what it was meant to: `docs/testimonials/key.pem`. Under
-v17's closure, which v28 carries, A2's tree and history scans skip a `docs/` directory before the
-PEM grammar runs, so that key has no PEM finding before or after this change. The test checks that
-the predicate does not hold for it and that it has no finding, and `site/testimonials/key.pem` tests
-the word boundary instead: it stays critical.
-
-**No holdout or calibration ran.**
+The proposed scored-A2 LFS exception was withdrawn during review: A2 reads files as text regardless
+of their asset extension, so a pointer can hide a credential and must continue to cause abstention.
+The original branch measurement at `97a0d70fd` included that exception and is not a measurement of
+this revised branch. No new whole-corpus measurement has been run for this revision.
 
 ## 2026-11-24 (v28 measured whole at `5d32f12e8`) — all three v28 cards measured together at one commit, against v27 on every synthetic fixture and the behaviour corpus; v17-v27 byte-identical to main before v28 (`ce4f3ff99`); every v28 rise is a declared reading's; measurement only, no code or score moved; no published score moved
 

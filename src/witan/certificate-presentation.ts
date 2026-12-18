@@ -1048,17 +1048,12 @@ function lfsPointerNotApplicableDisclosures(report: WitanReport): string[] {
 }
 
 // Prospective v27 (operator ruling of 20 Nov on #753): A3 kept v17's rating although it read Git
-// LFS pointers, because every metric that read one is already at its maximum. Prospective v28 (A2
-// item F, operator ruling of 9 Dec): A2 kept its rating although it read Git LFS pointers, because
-// none is a file A2 reads as content. A scored A2 carries that prefix under v28 alone, so every
-// other rubric's list is unchanged. Listed only while the criterion is scored, since that is the
-// result the sentence qualifies.
+// LFS pointers, because every metric that read one is already at its maximum. Listed only while A3
+// is scored, since that is the result the sentence qualifies.
 function lfsPointerAtMaximumDisclosures(report: WitanReport): string[] {
-  return ['A3', 'A2'].flatMap((criterionId) => {
-    const criterion = report.criteria.find((entry) => entry.id === criterionId);
-    if (!criterion || criterion.status === 'not_applicable' || criterion.status === 'insufficient_data') return [];
-    return criterionDisclosures(report, criterionId, witanV27LfsPointerNotApplicablePrefix(criterionId));
-  });
+  const a3 = report.criteria.find((entry) => entry.id === 'A3');
+  if (!a3 || a3.status === 'not_applicable' || a3.status === 'insufficient_data') return [];
+  return criterionDisclosures(report, 'A3', witanV27LfsPointerNotApplicablePrefix('A3'));
 }
 
 // Prospective v27 (#527, #535): the B2 and B3 disclosures naming CI workflows not counted because

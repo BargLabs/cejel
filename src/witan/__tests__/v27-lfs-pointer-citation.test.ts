@@ -255,9 +255,6 @@ const V28_REACHES: Readonly<Record<string, string>> = {
   // Evidence only: A3 cites the Dockerfile's HEALTHCHECK and the compose healthcheck for the web
   // service built from it, the two sources that cover its one runtime Dockerfile.
   'lfs-a3-docker-compose-control': 'second card, item A',
-  // A2 scored from history beside .mp3 and .onnx pointers, neither a file A2 reads as content: v27
-  // abstains; v28 keeps the scored A2, cites both pointers and names them (third card, A2 item F).
-  'lfs-a2-history-env-with-audio-and-model-pointers': 'third card, A2 item F',
 };
 
 describe('v28 equals v27 on these fixtures, report identifier aside, except where a v28 item reaches one', () => {
