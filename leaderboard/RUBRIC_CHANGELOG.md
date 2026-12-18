@@ -22,6 +22,17 @@ repository is not a standard, it is a rumor with a number attached — see this 
 README, "The public leaderboard: what we redact, what we exclude, and where we were wrong"
 section, which this changelog continues.
 
+## 2026-12-16 (prospective v28 A2 PEM key context)
+
+Under v28, a PEM private key at a test, demo, example, vendored or CI path is an informational
+finding and does not make A2 applicable. The scan continues to look for other secrets. This change
+is prospective; no holdout or calibration ran, and the public default remains v17.
+
+The proposed scored-A2 LFS exception was withdrawn during review: A2 reads files as text regardless
+of their asset extension, so a pointer can hide a credential and must continue to cause abstention.
+The original branch measurement at `97a0d70fd` included that exception and is not a measurement of
+this revised branch. No new whole-corpus measurement has been run for this revision.
+
 ## 2026-11-24 (v28 measured whole at `5d32f12e8`) — all three v28 cards measured together at one commit, against v27 on every synthetic fixture and the behaviour corpus; v17-v27 byte-identical to main before v28 (`ce4f3ff99`); every v28 rise is a declared reading's; measurement only, no code or score moved; no published score moved
 
 **Status.** Measurement only. No rubric, criterion or fingerprint changes. This entry is the record

@@ -772,6 +772,21 @@ export const WITAN_RUBRIC_VERSION_V27 = 'witan-rubric-v27-prospective-2026-10-19
 // so A5 makes no claim-reconciliation finding, cites the section or table at its line and counts
 // that source in reconciliation_artifact_depth; this is the third way v28 may score above v27,
 // on A5 and the scores A5 feeds only, and each fixture that does is named with it.
+// The third v28 card (goal_cejel_v28_a2_pem_context_and_lfs_2026-12-09, operator rulings of 8 and
+// 9 Dec) adds two A2 readings, each gated on `usesV28OwnReadings`:
+//   - A2 item E (16 Dec 2026): a PEM private key item C finds, in the current tree or in history, at
+//     a path `isV28NonProductionPath` holds for is an info finding worded as a test/fixture key, and
+//     does not make A2 applicable: where it is A2's only surface, A2's applicability is v27's and
+//     the info finding is still reported. The predicate holds where isTestOrFixturePath does; where a
+//     directory is named 3rdparty, third_party, third-party, thirdparty, vendor or vendored, or is
+//     named ci; or where a directory or the file name has a whole word (split at -, _, ., spaces, a
+//     lower-to-upper case change and a letter-digit change) among test, tests, testing, testdata,
+//     spec, specs, fixture, fixtures, demo, demos, example, examples, sample, samples, dummy, fake,
+//     mock and mocks. Such a key never ends the scan, so it hides no secret v27 would find. Every
+//     other secret kind keeps isTestOrFixturePath, and v23 is unchanged;
+//     item E only narrows item C, so it never raises v28 above v27.
+//   - A2 item F was withdrawn before merge: the secret scanner reads asset-named files as text,
+//     so their extensions cannot show that an LFS pointer is irrelevant to a scored A2.
 // The public default remains v17; callers must opt in explicitly. This declaration carries
 // no precision or recall claim, and no holdout or calibration has run.
 export const WITAN_RUBRIC_VERSION_V28 = 'witan-rubric-v28-prospective-2026-11-20';

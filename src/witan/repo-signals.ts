@@ -2309,6 +2309,7 @@ function collectRepoSignals(
       useV27FalseAssuranceClosure,
       unreadHistory,
       historyDepth,
+      useV28OwnReadings,
     ),
   );
   const a3Signal = collectCriterion('A3', () =>
@@ -3734,6 +3735,9 @@ function collectA2IsolationEvidence(
   useV27FalseAssuranceClosure = false,
   unreadHistory?: UnreadHistoryDepth,
   historyDepth: HistoryDepthAnswer = COMPLETE_HISTORY_DEPTH,
+  // v28 only (A2 item E): a PEM private key at a path isV28NonProductionPath holds for is an info
+  // finding and does not make A2 applicable; A2 reads the rest of the tree and history as v27 does.
+  useV28PemPathRule = false,
 ): WitanCriterionSignalPayload | null {
   // v27 abstains on any incomplete history read (#442, #556). Every other rubric does so where the
   // report withholds its verdict for the history (operator ruling of 2 Nov): a shallow clone, or a
@@ -3761,10 +3765,18 @@ function collectA2IsolationEvidence(
   // of a finding that genuinely depends on file content (goal_cejel_v23_instrument_all_
   // criteria_2026-09-07) — an unreadable file here must abstain the committed-secret finding
   // and the secret_cleanliness metric, never silently report "clean" from a file it never saw.
-  const { committedSecret, ambiguousSecret, currentSecretFingerprintsByPath, placeholderSetAside } =
+  const {
+    committedSecret,
+    informationalPemSecret,
+    ambiguousSecret,
+    currentSecretFingerprintsByPath,
+    placeholderSetAside,
+  } =
     withContentReadSignal('A2', 'secret_cleanliness', () => {
       let match_: { path: string; match: RealSecretAssignmentMatch } | undefined;
       let ambiguous_: { path: string; match: RealSecretAssignmentMatch } | undefined;
+      // v28 A2 item E: the first PEM key found at a non-production path. It never ends the scan.
+      let informational_: { path: string; match: RealSecretAssignmentMatch } | undefined;
       const setAsideFiles: PlaceholderSetAsideFile[] = [];
       for (const path of repoFiles) {
         // v24: the credential-specific path exemptions do not decide this scan. The shared
@@ -3816,6 +3828,24 @@ function collectA2IsolationEvidence(
         );
         if (setAside.count > 0) setAsideFiles.push({ path, count: setAside.count });
         if (!found) continue;
+        if (useV28PemPathRule && found.kind === 'pem_private_key' && isV28NonProductionPath(path)) {
+          // v28 A2 item E: the key is reported as info and the scan goes on, so it never hides a
+          // secret v27 would find. The file is read again as v27 reads it, without the PEM grammar,
+          // so a secret of another kind in it still decides as under v27. The set-aside count was
+          // taken on the first read, which found no secret-shaped assignment.
+          informational_ ??= { path, match: found };
+          const other = findCommittedSecretInFile(
+            repoPath,
+            path,
+            useV36Detectors,
+            useV39Detectors,
+            useV47Detectors,
+            false,
+          );
+          if (!other) continue;
+          match_ = { path, match: other };
+          break;
+        }
         match_ = { path, match: found };
         break;
       }
@@ -3841,6 +3871,8 @@ function collectA2IsolationEvidence(
       }
       return {
         committedSecret: match_,
+        // Reported only where no secret decides A2's current-tree finding, which has one entry.
+        informationalPemSecret: match_ ? undefined : informational_,
         // A confidently real match anywhere in the tree supersedes every ambiguous one: the
         // abstention exists for repositories Cejel could not classify, not as a way for one
         // unclassifiable value to withhold a metric a confirmed leak already decided.
@@ -3872,8 +3904,33 @@ function collectA2IsolationEvidence(
           useV39Detectors,
           useV47Detectors,
           useV23PemPrivateKeyGrammar,
+          useV28PemPathRule ? isV28NonProductionPath : undefined,
         );
+  // v28 A2 item E: an informational PEM key, in the tree or in history, is neither of these, so it
+  // does not make A2 applicable; where it is A2's only surface, A2 is decided as under v27.
   const hasConfirmedSecretFinding = committedSecret != null || historySecretScan?.evidence != null;
+  const informationalPemFindings: WitanCriterionSignalPayload['findings'] = [];
+  if (informationalPemSecret) {
+    informationalPemFindings.push({
+      severity: 'info',
+      summary: `PEM-formatted private key in a test/fixture file (${informationalPemSecret.path}) — likely fixture data, not a production leak; verify.`,
+      evidence: evidenceForRelativeAtLine(
+        repoPath,
+        informationalPemSecret.path,
+        'secret_scan',
+        secretEvidenceLabel('Committed PEM-formatted private key', informationalPemSecret.match),
+        informationalPemSecret.match.line,
+      ),
+    });
+  }
+  if (!historySecretScan?.evidence && historySecretScan?.informationalPemEvidence) {
+    const historyPath = historySecretScan.informationalPemEvidence.path ?? '';
+    informationalPemFindings.push({
+      severity: 'info',
+      summary: `PEM-formatted private key in git history for a test/fixture file (${historyPath}) — likely fixture data, not a production leak; verify.`,
+      evidence: historySecretScan.informationalPemEvidence,
+    });
+  }
 
   // Crypto hygiene nudge (goal_cejel_rubric_refinement_from_lua_2026-07-06): computed
   // unconditionally, BEFORE the archetype N/A gate below — a signing/HMAC/secret-comparison
@@ -3979,6 +4036,9 @@ function collectA2IsolationEvidence(
         'A2',
         'No data layer (DB/ORM/migrations) or ratable secrets surface detected — A2 not applicable to this repo archetype. A ratable surface requires .env* files, .gitignore .env rule, committed/history .env path, or detected signing/HMAC/secret-comparison code; bare env reads (process.env / os.environ / std::env::) do not qualify.',
       ),
+      // v28 A2 item E: the informational key is still reported; scoring passes a not-applicable
+      // v28 criterion's info findings through and nothing else (scoreCriterion in scoring.ts).
+      ...(informationalPemFindings.length > 0 ? { findings: [...informationalPemFindings] } : {}),
       ...(disclosures.length > 0 ? { disclosures } : {}),
     };
   }
@@ -4247,6 +4307,8 @@ function collectA2IsolationEvidence(
       evidence: historySecretScan.envPathEvidence,
     });
   }
+  // v28 A2 item E: after every finding v27 makes here, so v27's findings keep their order.
+  findings.push(...informationalPemFindings);
 
   // Flag a real isolation gap: tenant-scoped schema without any RLS enforcement. Not under v26,
   // whose rule below replaces it: a tenant column with no policy anywhere is consistent with
@@ -15446,6 +15508,73 @@ function isPolicyDocumentEvidencePath(path: string): boolean {
     !CHANGELOG_FILE_PATTERN.test(path) &&
     !NON_POLICY_RECORD_DIR_PATTERN.test(path)
   );
+}
+
+// v28 only (A2 item E, goal_cejel_v28_a2_pem_context_and_lfs_2026-12-09, operator ruling of 9 Dec):
+// where a PEM private key sits decides whether it is test, demo, example, vendored or CI material.
+// Keys used that way rarely sit in a directory isTestOrFixturePath names whole: they sit under
+// spec/, in a folder whose name only contains such a word, in vendored third-party code, in a
+// chart's ci/ values, or in a file named for an example. Read by the PEM private-key findings
+// under v28 alone; every other detector, and isTestOrFixturePath itself, is unchanged. Exported for
+// the v28 A3 health-route finding, which reuses it.
+const V28_VENDORED_DIRECTORY_NAMES: ReadonlySet<string> = new Set([
+  '3rdparty',
+  'third_party',
+  'third-party',
+  'thirdparty',
+  'vendor',
+  'vendored',
+]);
+const V28_NON_PRODUCTION_NAME_TOKENS: ReadonlySet<string> = new Set([
+  'test',
+  'tests',
+  'testing',
+  'testdata',
+  'spec',
+  'specs',
+  'fixture',
+  'fixtures',
+  'demo',
+  'demos',
+  'example',
+  'examples',
+  'sample',
+  'samples',
+  'dummy',
+  'fake',
+  'mock',
+  'mocks',
+]);
+
+/**
+ * The words of one path segment: split at `-`, `_`, `.`, whitespace, a lower-to-upper case change
+ * and a letter-digit change, lowercased. Whole words only, so `attestation`, `latest`, `contest`
+ * and `testimonials` are each one word that is not in the set.
+ */
+function v28PathSegmentTokens(segment: string): string[] {
+  return segment
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/([A-Za-z])([0-9])/g, '$1 $2')
+    .replace(/([0-9])([A-Za-z])/g, '$1 $2')
+    .split(/[-_.\s]+/)
+    .filter((token) => token.length > 0)
+    .map((token) => token.toLowerCase());
+}
+
+/**
+ * True where isTestOrFixturePath holds; where a directory segment is, case-insensitively,
+ * `3rdparty`, `third_party`, `third-party`, `thirdparty`, `vendor` or `vendored`; where a directory
+ * segment is `ci`; or where a directory segment or the file name has a word (v28PathSegmentTokens)
+ * in V28_NON_PRODUCTION_NAME_TOKENS.
+ */
+export function isV28NonProductionPath(path: string): boolean {
+  if (isTestOrFixturePath(path)) return true;
+  const segments = path.split('/');
+  const directories = segments.slice(0, -1);
+  if (directories.some((segment) => segment === 'ci' || V28_VENDORED_DIRECTORY_NAMES.has(segment.toLowerCase()))) {
+    return true;
+  }
+  return segments.some((segment) => v28PathSegmentTokens(segment).some((token) => V28_NON_PRODUCTION_NAME_TOKENS.has(token)));
 }
 // ---- END canonical production-source classifier -------------------------------------------
 
@@ -29251,6 +29380,10 @@ interface HistorySecretScanResult {
   // excludes them before they are ever blob-scanned.
   envPathEvidence: WitanEvidencePointer | null;
   truncated: boolean;
+  // v28 only (A2 item E): the first PEM private key found in a historical blob at a path the caller's
+  // rule reads as non-production. It never ends the scan and is never `evidence`. Always null under
+  // every other rubric, which passes no rule.
+  informationalPemEvidence: WitanEvidencePointer | null;
 }
 
 const CONTROL_CHARACTER_HISTORY_PATH_LIMITATION =
@@ -29425,6 +29558,9 @@ function collectHistorySecretEvidence(
   useV39Detectors = false,
   useV47Detectors = false,
   useV23PemPrivateKeyGrammar = false,
+  // v28 only (A2 item E): isV28NonProductionPath. A PEM key at a path it holds for is kept as
+  // informationalPemEvidence and the blob is read on as v27 reads it, without the PEM grammar.
+  pemPathIsInformational?: (path: string) => boolean,
 ): HistorySecretScanResult {
   const historyEntries = readCredentialHistoryEntries(
     repoPath,
@@ -29436,6 +29572,7 @@ function collectHistorySecretEvidence(
   let scannedFiles = 0;
   let v23WidenedOnlyScanned = 0;
   let envPathEvidence: WitanEvidencePointer | null = null;
+  let informationalPemEvidence: WitanEvidencePointer | null = null;
   for (const entry of historyEntries) {
     if (head && entry.commit === head) continue;
     if (
@@ -29460,7 +29597,7 @@ function collectHistorySecretEvidence(
       v23WidenedOnlyScanned += 1;
     } else {
       if (scannedFiles >= HISTORY_SECRET_SCAN_CREDENTIAL_BLOB_LIMIT) {
-        return { evidence: null, secretKind: null, envPathEvidence, truncated: true };
+        return { evidence: null, secretKind: null, envPathEvidence, truncated: true, informationalPemEvidence };
       }
       scannedFiles += 1;
     }
@@ -29480,7 +29617,17 @@ function collectHistorySecretEvidence(
     if (!secretMatch && useV23PemPrivateKeyGrammar) {
       const pemMatch = findPemPrivateKeyAssignment(scanContents, entry.path);
       if (pemMatch && !currentFingerprints.has(pemMatch.valueFingerprint)) {
-        secretMatch = pemMatch;
+        if (pemPathIsInformational?.(entry.path)) {
+          informationalPemEvidence ??= {
+            kind: 'secret_scan',
+            label: secretEvidenceLabel('Committed PEM-formatted private key in recent git history', pemMatch),
+            path: entry.path,
+            line: pemMatch.line,
+            contentHash: entry.commit,
+          };
+        } else {
+          secretMatch = pemMatch;
+        }
       }
     }
     if (
@@ -29520,6 +29667,7 @@ function collectHistorySecretEvidence(
         secretKind: secretMatch.kind ?? null,
         envPathEvidence,
         truncated: false,
+        informationalPemEvidence,
       };
     }
     if (!envPathEvidence && isEnvHistoryPath(entry.path, useV36Detectors, useV47Detectors)) {
@@ -29531,7 +29679,7 @@ function collectHistorySecretEvidence(
       };
     }
   }
-  return { evidence: null, secretKind: null, envPathEvidence, truncated: false };
+  return { evidence: null, secretKind: null, envPathEvidence, truncated: false, informationalPemEvidence };
 }
 
 interface GitHistoryEntry {
