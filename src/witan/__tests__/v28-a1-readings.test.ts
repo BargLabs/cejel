@@ -19,7 +19,11 @@ import {
   type V28A1Fixture,
 } from './fixtures/v28-a1-readings-fixtures.js';
 import { v28A3A2ItemsReaching, v28Rises } from './v28-rises.js';
-import { V28_A5_FIXTURES } from './fixtures/v28-a5-claim-status-fixtures.js';
+import {
+  V28_A5_FIXTURES,
+  V28_A5_RECONCILING_FIXTURES,
+  buildV28A5Fixture,
+} from './fixtures/v28-a5-claim-status-fixtures.js';
 
 // goal_cejel_v28_declaration_and_a1_readings_2026-11-20 (operator rulings 35 and 36, 20 Nov). v28 is
 // v27 plus three A1 readings: coverage switched on by a flag, a runner config block or a runner
@@ -80,7 +84,8 @@ const trackedFiles = (dir: string): string[] =>
   execFileSync('git', ['ls-files', '-z'], { cwd: dir, env: HERMETIC_GIT_ENV, encoding: 'utf8' }).split('\0').filter(Boolean);
 
 beforeAll(() => {
-  for (const fixture of [...V28_A1_FIXTURES, ...V28_A5_FIXTURES]) dirs.set(fixture.name, makeRepo(fixture));
+  for (const fixture of V28_A1_FIXTURES) dirs.set(fixture.name, makeRepo(fixture));
+  for (const fixture of V28_A5_FIXTURES) dirs.set(fixture.name, buildV28A5Fixture(fixture));
 }, 120_000);
 
 // main's v27 reading of each item B fixture: whether the no-coverage finding fires.
@@ -211,9 +216,10 @@ describe('item D: .NET test projects, Flutter and react-scripts are configured r
 
 // Every fixture on which v28 scores above v27 anywhere (composite, either trust score, or any
 // criterion), with the item whose reading raises it. Each is listed in the RUBRIC_CHANGELOG entry.
-// 'A5' is the A5 claim-status reading (goal_cejel_v28_a5_claim_status_reading_2026-11-20): a
-// reconciling claim source counts toward reconciliation_artifact_depth, so it can raise A5 and,
-// through it, code trust and the composite, and nothing else.
+// 'A5' is the A5 claim-status reading (goal_cejel_v28_a5_claim_status_reading_2026-11-20, narrowed
+// by goal_cejel_v28_a5_claim_status_tightening_2026-12-09): a counted record counts toward
+// reconciliation_artifact_depth, so it can raise A5 and, through it, code trust and the composite,
+// and nothing else. The first reading's four reconciling fixtures carry no record now; none rises.
 export const V28_DECLARED_RISES: Readonly<Record<string, 'B' | 'C' | 'D' | 'A5'>> = {
   'v28d-dotnet-test-project': 'D',
   'v28d-flutter-test-project': 'D',
@@ -223,10 +229,7 @@ export const V28_DECLARED_RISES: Readonly<Record<string, 'B' | 'C' | 'D' | 'A5'>
   // Item B fixtures whose runner only v28 recognises: the rise is item D's runner credit.
   'v28b-dotnet-xplat-collect-in-ci': 'D',
   'v28b-flutter-test-coverage-in-ci': 'D',
-  'v28a5-known-limitations-section': 'A5',
-  'v28a5-feature-status-table': 'A5',
-  'v28a5-status-marks-table': 'A5',
-  'v28a5-known-issues-in-top-level-doc': 'A5',
+  ...Object.fromEntries(V28_A5_RECONCILING_FIXTURES.map(({ name }) => [name, 'A5' as const])),
 };
 
 // The second v28 card (21 Nov) moved the rise check to v28-rises.ts, so both cards count the same
