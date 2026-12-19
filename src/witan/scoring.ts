@@ -33,7 +33,11 @@ import {
   WITAN_NO_MEASUREMENT_REASON,
 } from './abstention.js';
 import { dropMarkedCitations, isCitablePointer, markOverLimitPaths } from './path-limits.js';
-import { usesV27FalseAssuranceGate, usesV28OwnReadings } from './repo-signals.js';
+import {
+  usesV27FalseAssuranceGate,
+  usesV28OwnReadings,
+  WITAN_V28_UNCOVERED_RUNTIME_DOCKERFILE_SUMMARY,
+} from './repo-signals.js';
 import { rubricBehaviourFingerprint } from './rubric-fingerprint.js';
 import {
   WITAN_RUBRIC_VERSION_V9,
@@ -790,7 +794,14 @@ function capScoreForFindings(
     return authenticatedA1Absence ? Math.min(score, 1.4) : 1.4;
   }
   if (findings.some((finding) => finding.severity === 'warning')) return Math.min(score, 2.4);
-  if (findings.some((finding) => finding.severity === 'info')) return Math.min(score, 3.4);
+  // v28 (A3 item A, 19 Dec): the uncovered-runtime-Dockerfile finding is reported with its evidence
+  // but does not cap A3. It is one image's informational gap, not a repository-wide one. Keyed on
+  // the rubric, because v20 reports a finding with the same summary, and v20's cap is unchanged.
+  const cappingInfo =
+    usesV28OwnReadings(rubricVersion) && criterionId === 'A3'
+      ? findings.filter(({ summary }) => summary !== WITAN_V28_UNCOVERED_RUNTIME_DOCKERFILE_SUMMARY)
+      : findings;
+  if (cappingInfo.some((finding) => finding.severity === 'info')) return Math.min(score, 3.4);
   return score;
 }
 

@@ -179,7 +179,9 @@ describe('v28 declared scope', () => {
     for (const item of ['A3 item A (21 Nov 2026)', 'A3 item B (21 Nov 2026)', 'A2 item C (21 Nov 2026)', 'A3 item D (21 Nov 2026)']) {
       expect(block).toContain(item);
     }
-    expect(block).toContain('may score above v27 only\n// by items B to D of the A1 readings, by A2 item C and by the A5 reading below');
+    expect(block).toContain(
+      'may score above v27 only\n// by items B to D of the A1 readings, by A2 item C and by the A5 reading below',
+    );
     expect(block).toContain('On 21 Nov 2026 (operator ruling 50');
     expect(block).toContain('readV28A5ClaimStatus');
     expect(block).toContain('the third way v28 may score above v27');
@@ -189,6 +191,13 @@ describe('v28 declared scope', () => {
     expect(block).toContain('isV28NonProductionPath');
     expect(block).toContain('item E only narrows item C, so it never raises v28 above v27');
     expect(block).toContain('A2 item F was withdrawn before merge');
+    // goal_cejel_v28_a3_findings_scope_2026-12-09: three dated A3 sentences; the rollback reading is
+    // the fourth way v28 may score above v27.
+    expect(block.split('//   - A3 (19 Dec 2026): ').length - 1).toBe(3);
+    expect(block).toContain('WITAN_V28_UNCOVERED_RUNTIME_DOCKERFILE_SUMMARY');
+    expect(block).toContain('findV28RunConfigurationNaming');
+    expect(block).toContain('the proposed rollback file-type exception was withdrawn');
+    expect(block).toContain('Withdrawing the last capped finding can raise A3 against prior v28');
     expect(block).toContain('leaderboard/RUBRIC_CHANGELOG.md');
     expect(block).toContain('The public default remains v17');
     expect(block).toContain('no precision or recall claim');

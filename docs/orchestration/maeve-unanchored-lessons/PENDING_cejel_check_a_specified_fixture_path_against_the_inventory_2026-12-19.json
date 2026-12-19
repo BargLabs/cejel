@@ -1,0 +1,14 @@
+[
+  {
+    "statement": "Before writing a specified test case's expected outcome, check its paths against the scan inventory's own exclusions. A card asked for a health-route finding on an entrypoint under dist/, which the inventory hard-excludes, so no detector can ever reach it and the case as written cannot pass; substitute a reachable path and say so in the hand-back.",
+    "scope": ["cejel", "fixture-design", "evidence-discipline"],
+    "tags": ["inventory-exclusion", "specified-test-case", "fixtures"],
+    "anchors": [],
+    "lastSeenAt": "2026-12-19T00:00:00.000Z",
+    "stagingVersion": 2,
+    "movesWhen": {
+      "kind": "anchorless-by-nature",
+      "reason": "This is a general practice for turning a written test specification into fixtures; no single code change can establish that future specifications only name reachable paths."
+    }
+  }
+]

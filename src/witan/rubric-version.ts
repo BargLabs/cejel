@@ -759,7 +759,8 @@ export const WITAN_RUBRIC_VERSION_V27 = 'witan-rubric-v27-prospective-2026-10-19
 //     under v23.
 //   - A3 item D (21 Nov 2026): v20's build/typecheck-script finding is not carried and never fires.
 // Neither A3 item changes A3's applicability, which stays v27's, or a metric: items A, B and D only
-// add or withhold an info finding, cite evidence, or abstain A3 at 0 on a pointer, so A3 never rises. Item C adds a critical
+// add or withhold an info finding, cite evidence, or abstain A3 at 0 on a pointer, so A3 never rises
+// by them. Item C adds a critical
 // finding, and where a PEM key is A2's only surface it makes A2 scored where v27 kept it not
 // applicable, which changes which criteria the composite averages. So v28 may score above v27 only
 // by items B to D of the A1 readings, by A2 item C and by the A5 reading below, and each fixture
@@ -787,6 +788,24 @@ export const WITAN_RUBRIC_VERSION_V27 = 'witan-rubric-v27-prospective-2026-10-19
 //     item E only narrows item C, so it never raises v28 above v27.
 //   - A2 item F was withdrawn before merge: the secret scanner reads asset-named files as text,
 //     so their extensions cannot show that an LFS pointer is irrelevant to a scored A2.
+// The fourth v28 card (goal_cejel_v28_a3_findings_scope_2026-12-09, operator rulings of 9 Dec)
+// narrows two A3 findings under `usesV28OwnReadings`; the third proposed reading was withdrawn:
+//   - A3 (19 Dec 2026): the second card's item A finding for a runtime Dockerfile no source gives a
+//     healthcheck is still reported with its evidence, but it no longer caps A3
+//     (WITAN_V28_UNCOVERED_RUNTIME_DOCKERFILE_SUMMARY, left out of capScoreForFindings' info cap
+//     under v28 alone; v20's finding of the same text keeps its cap). It only removes a cap that
+//     v28's own item A added, and v27 has no such finding, so it can raise v28 against v28 as
+//     main had it, but never above v27.
+//   - A3 (19 Dec 2026): the second card's item B health-route finding fires only where the
+//     entrypoint's path is not one `isV28NonProductionPath` holds for and a run configuration in
+//     the tree names it (`findV28RunConfigurationNaming`): a package.json's `scripts` values,
+//     `main`, `start` or `bin`, a Procfile line, a Dockerfile CMD or ENTRYPOINT line, a compose
+//     service-level `command` or `entrypoint`, or a fly.toml `[processes]` command, whose command text holds the entrypoint's path
+//     relative to the configuration's directory as a whole path token; the configuration is cited
+//     at its line. Withdrawing the last capped finding can raise A3 against prior v28, but not
+//     above v27, which has no such finding.
+//   - A3 (19 Dec 2026): the proposed rollback file-type exception was withdrawn. An extension
+//     cannot establish what an LFS pointer hides; v28 retains v27's reader and abstention guard.
 // The public default remains v17; callers must opt in explicitly. This declaration carries
 // no precision or recall claim, and no holdout or calibration has run.
 export const WITAN_RUBRIC_VERSION_V28 = 'witan-rubric-v28-prospective-2026-11-20';

@@ -22,6 +22,117 @@ repository is not a standard, it is a rumor with a number attached — see this 
 README, "The public leaderboard: what we redact, what we exclude, and where we were wrong"
 section, which this changelog continues.
 
+## 2026-12-19 — review corrections to prospective v28 A3 findings scope
+
+The proposed rollback file-type exception was withdrawn: extensions do not establish whether an
+LFS pointer hides rollback text. v28 retains the v27 rollback reader and its abstention guard.
+The health-route reading checks bounded candidates rather than letting a mock or unconfigured
+entrypoint hide a later configured one. Compose role evidence comes only from service-level commands;
+Fly role evidence comes only from `[processes]` commands. Unsupported configuration forms earn no
+role evidence. Withdrawing a final capped finding can raise A3 against prior v28 (a synthetic case
+moves from 3.4 to 3.5); it does not raise A3 above v27 in that case. The public default remains v17.
+
+The measurement immediately below describes the earlier branch scoring code at `5876859da`, not
+this revision. Its rollback and role-evidence counts and its fixture attribution do not establish
+this revision's results. A new whole-corpus measurement has not been run for these corrections;
+no holdout or calibration ran. The synthetic regression tests cover the corrected cases.
+
+## Historical measurement: 2026-12-19 (v28 A3 findings scope) — under v28, the uncovered-runtime-Dockerfile finding no longer caps A3, the health-route finding needs a run configuration that names the entrypoint, and `rollback_safety_depth` reads a docs/ file only where it can read it as text; v17-v27 byte-identical to main and to v0.7.0; v28 above v27 only by the rollback reading among this card's items; no fingerprint moved; no published score moved
+
+**Status.** Prospective, v28 only. No holdout or calibration ran, and this entry makes no precision
+or recall claim. The public default stays v17.
+
+**What changed** (each item gated on `usesV28OwnReadings`; the v28 declaration in
+`src/witan/rubric-version.ts` states each one, dated 19 Dec 2026):
+- **Item A.** v28's finding "A runtime Dockerfile declares no active HEALTHCHECK instruction." is
+  still reported with its evidence, and it no longer caps A3 at 3.4. v20 reports a finding with
+  the same text, and v20 keeps its cap.
+- **Item B.** The health-route finding fires only where two things hold. The entrypoint's path is
+  not one `isV28NonProductionPath` holds for. And a run configuration in the tree names the
+  entrypoint as a whole path token, relative to the configuration's directory: a package.json
+  `scripts` value, `main`, `start` or `bin`; a Procfile line; a Dockerfile CMD or ENTRYPOINT line;
+  a compose `command` or `entrypoint`; or a fly.toml. When it fires, A3 cites that configuration
+  at its line.
+- **Item C.** `rollback_safety_depth` admits a file under a docs/ directory only where
+  `isPotentialContentPath` holds for it. migrations, drizzle, prisma and scripts are admitted as
+  before.
+
+**How.** `scripts/measure-v28-whole.mts`, the driver the 2026-11-24 entry used, unchanged. Its
+fixture set is that entry's plus this card's 10 fixtures
+(`src/witan/__tests__/fixtures/v28-a3-findings-scope-fixtures.ts`): 1,370 synthetic repositories
+and the 32 behaviour-corpus fixtures, each scored under all 12 selectable rubrics. There were
+three passes, each with this branch's fixtures directory and 0 errors:
+- **Measured:** this branch's scoring code (`5876859da`).
+- **Main:** main `9e14d0bba`'s scoring code, run at this branch's red-tests commit `f69336b57`,
+  which changes only test files.
+- **v0.7.0:** `src/witan` outside the fixtures directory checked out at `v0.7.0` (`309dae8fb`).
+
+The driver writes `git rev-parse HEAD` as each output's `commit`. All three outputs name the
+branch's last commit, because each pass finished after it. The commits above are the scoring code
+each pass loaded. `review4-a4-working-directory-through-tracked-symlink` is not compared: its
+symlink target differs on every build.
+
+**v17 to v27.**
+- **Against main:** 15,059 of 15,059 synthetic reports and 352 of 352 corpus reports are
+  byte-identical.
+- **Against v0.7.0 (item F):** 15,059 of 15,059 synthetic reports and 352 of 352 corpus reports
+  are byte-identical. Reports were compared exactly as `serializeWitanReport` writes them, with
+  the scan directory written as `<scan>`. No field was normalised: no report differed in the
+  tool's version or commit.
+
+**v28 on this branch against v28 on main.**
+
+| Set | Identical | Evidence or findings only | Lower | Higher |
+| --- | --- | --- | --- | --- |
+| Synthetic (1,369 compared) | 1,355 | 9 | 0 | 5 |
+| Behaviour corpus (32) | 32 | 0 | 0 | 0 |
+
+Every fixture whose v28 report moved:
+
+| Fixture | A3 on main | A3 on this branch | Item |
+| --- | --- | --- | --- |
+| `a3-strong-docs-image-pointer` | 0 insufficient data | 2.9 verified | C (higher) |
+| `a3-weak-docs-image-pointer` | 0 insufficient data | 1.0 warning | C (higher) |
+| `v28-a3scope-c-docs-design-file-pointer` | 0 insufficient data | 1.0 warning | C (higher) |
+| `v28-a3scope-c-docs-rollback-note` | 0 insufficient data | 1.2 warning | C (higher) |
+| `v28-a3scope-a-uncovered-dockerfile-metrics-3-9` | 3.4 | 3.9 | A (higher) |
+| `a3-rollback-at-maximum-docs-image-pointer` | scored, pointer read | scored, pointer not read | C (content-read summary only) |
+| `v28-a3scope-b-mock-api-entrypoint` | health-route finding | no finding | B (finding withdrawn) |
+| `v28-a3scope-b-no-run-configuration` | health-route finding | no finding | B (finding withdrawn) |
+| `v28-a3scope-b-same-name-elsewhere` | health-route finding | no finding | B (finding withdrawn) |
+| `v28-a3b-direct-http-no-route` | finding | finding, run configuration cited | B (evidence only) |
+| `v28-a3scope-a-health-route-finding-still-caps` | 3.4, finding | 3.4, finding, run configuration cited | B (evidence only) |
+| `v28-a3scope-b-root-start-script-names-entrypoint` | finding | finding, run configuration cited | B (evidence only) |
+| `v28-a3scope-b-web-package-runs-file-name` | finding | finding, run configuration cited | B (evidence only) |
+| `v28-a3scope-b-dockerfile-cmd-names-entrypoint` | finding | finding, run configuration cited | B (evidence only) |
+
+**v28 against v27 on this branch.**
+
+| Set | Identical | Evidence or findings only | Lower | Higher |
+| --- | --- | --- | --- | --- |
+| Synthetic (1,370) | 1,284 | 53 | 10 | 23 |
+| Behaviour corpus (32) | 31 | 1 | 0 | 0 |
+
+"Evidence or findings only" is the driver's `evidence-only` (17) and `surface-moved` (36) together.
+`surface-moved` means a scoring-surface field moved but no score did. 4 of the 23 higher fixtures
+are this card's item C, all on A3, code trust and the composite: `a3-strong-docs-image-pointer`,
+`a3-weak-docs-image-pointer`, `v28-a3scope-c-docs-design-file-pointer` and
+`v28-a3scope-c-docs-rollback-note`. v27 abstains on A3 for each one, because it reads the docs/
+pointer. The driver lists the two new ones under "v28 above v27 where no v28 reading applies",
+because its readers do not include item C; they are named here by hand. It attributes the other
+two to A3 item A, because item A's citations are on them too. The other 19 higher fixtures are
+the earlier v28 readings', as their entries record. The 10 lower ones break down as:
+- 8 are A2 item C's;
+- `v28-a3a-skaffold-file-is-lfs-pointer` is item A's pointer abstention;
+- `v28-a3scope-a-health-route-finding-still-caps` (A3 3.5 under v27, 3.4 under v28) is capped by the
+  health-route finding, as item A's test requires.
+
+Items A and B raise no fixture above v27.
+
+**Fingerprint.** No pin moved. Under every rubric, the behaviour corpus scores byte-identically on
+this branch and on main. `witan-rubric-v27-prospective-2026-10-19` and
+`witan-rubric-v28-prospective-2026-11-20` are still declared behaviourally identical there.
+
 ## 2026-12-16 (prospective v28 A2 PEM key context)
 
 Under v28, a PEM private key at a test, demo, example, vendored or CI path is an informational

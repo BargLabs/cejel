@@ -16,6 +16,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **Prospective rubric v28 only: A3 findings scope.** The informational finding for an
+  uncovered runtime Dockerfile remains visible without capping A3. The health-route finding
+  requires a production entrypoint named by a supported run configuration. Compose service-level
+  commands and Fly process commands are recognized; unrelated configuration values are not.
+  Withdrawing the last capped finding can raise A3 compared with prior v28. The proposed rollback
+  file-type exception was withdrawn: v28 retains the existing rollback reader and LFS abstention
+  guard. Other rubrics and the v17 default are unchanged. No holdout or calibration ran; see
+  `leaderboard/RUBRIC_CHANGELOG.md`, 2026-12-19.
+
 ## [0.7.0] — 2026-12-16
 
 ### Added

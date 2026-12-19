@@ -206,26 +206,36 @@ function withoutEvidenceLabels(value: unknown): unknown {
   );
 }
 
+// v28 (goal_cejel_v28_a3_findings_scope_2026-12-09, item B): where the health-route finding fires,
+// A3 also cites the run configuration that names the entrypoint.
+const V28_RUN_CONFIGURATION_LABEL = /^Run configuration naming the production HTTP entrypoint /;
+
 describe('the disclosure moves nothing but evidence labels', () => {
   const labelFree = (rubricVersion: string) =>
-    Object.entries(UNREAD_CI_DISCLOSURE_FIXTURES).map(([name, files]) =>
-      withoutEvidenceLabels(
-        scoreRepoWithPublicCejel({
-          repoPath: makeReadsDisclosureRepo(files),
-          productSlug: name,
-          productDisplayName: name,
-          generatedAt: '2026-10-14T00:00:00.000Z',
-          rubricVersion,
-        }),
-      ),
-    );
+    Object.entries(UNREAD_CI_DISCLOSURE_FIXTURES).map(([name, files]) => {
+      const report = scoreRepoWithPublicCejel({
+        repoPath: makeReadsDisclosureRepo(files),
+        productSlug: name,
+        productDisplayName: name,
+        generatedAt: '2026-10-14T00:00:00.000Z',
+        rubricVersion,
+      });
+      if (rubricVersion === WITAN_RUBRIC_VERSION_V28) {
+        // Set aside, before labels are removed, item B's run-configuration citation: exactly one.
+        const a3 = report.criteria.find(({ id }) => id === 'A3');
+        expect(a3?.evidence.filter(({ label }) => V28_RUN_CONFIGURATION_LABEL.test(label)), name).toHaveLength(1);
+        if (a3) a3.evidence = a3.evidence.filter(({ label }) => !V28_RUN_CONFIGURATION_LABEL.test(label));
+      }
+      return withoutEvidenceLabels(report);
+    });
   it.each(WITAN_SELECTABLE_RUBRIC_VERSIONS)('%s', (rubricVersion) => {
     if (rubricVersion === WITAN_RUBRIC_VERSION_V28) {
       // v28 (2026-11-20) postdates these pins; no item B to D reading reaches these fixtures. The
       // second v28 card's item B (21 Nov) reaches every one: src/main.js handles requests and no
-      // file declares a health route, so v28 adds that info finding to A3, and no score moves. With
-      // that finding set aside, v28 must read them exactly as v27 does, each report's own rubric
-      // identifier aside.
+      // file declares a health route, so v28 adds that info finding to A3, and no score moves. Since
+      // the findings-scope card (19 Dec, item B) it fires because a run configuration names
+      // src/main.js, which A3 cites (set aside in labelFree above). With that finding set aside,
+      // v28 must read them exactly as v27 does, each report's own rubric identifier aside.
       const healthRoute =
         'A production HTTP entrypoint handles requests directly but declares no health or readiness route.';
       const v28 = labelFree(WITAN_RUBRIC_VERSION_V28) as { criteria: { id: string; findings: { summary: string }[] }[] }[];
