@@ -760,11 +760,10 @@ export const WITAN_RUBRIC_VERSION_V27 = 'witan-rubric-v27-prospective-2026-10-19
 //   - A3 item D (21 Nov 2026): v20's build/typecheck-script finding is not carried and never fires.
 // Neither A3 item changes A3's applicability, which stays v27's, or a metric: items A, B and D only
 // add or withhold an info finding, cite evidence, or abstain A3 at 0 on a pointer, so A3 never rises
-// by them (the fourth card's rollback reading below is a way it can). Item C adds a critical
+// by them. Item C adds a critical
 // finding, and where a PEM key is A2's only surface it makes A2 scored where v27 kept it not
 // applicable, which changes which criteria the composite averages. So v28 may score above v27 only
-// by items B to D of the A1 readings, by A2 item C, by the A5 reading below and by the fourth
-// card's A3 rollback reading below, and each fixture
+// by items B to D of the A1 readings, by A2 item C and by the A5 reading below, and each fixture
 // that does is counted, with its item, in leaderboard/RUBRIC_CHANGELOG.md and pinned in
 // src/witan/__tests__/v28-a1-readings.test.ts and v28-a3-a2-readings.test.ts, whose no-rise tests
 // fail on any other rise, the not-applicable exit included.
@@ -790,7 +789,7 @@ export const WITAN_RUBRIC_VERSION_V27 = 'witan-rubric-v27-prospective-2026-10-19
 //   - A2 item F was withdrawn before merge: the secret scanner reads asset-named files as text,
 //     so their extensions cannot show that an LFS pointer is irrelevant to a scored A2.
 // The fourth v28 card (goal_cejel_v28_a3_findings_scope_2026-12-09, operator rulings of 9 Dec)
-// narrows three A3 readings, each gated on `usesV28OwnReadings`, one dated sentence each:
+// narrows two A3 findings under `usesV28OwnReadings`; the third proposed reading was withdrawn:
 //   - A3 (19 Dec 2026): the second card's item A finding for a runtime Dockerfile no source gives a
 //     healthcheck is still reported with its evidence, but it no longer caps A3
 //     (WITAN_V28_UNCOVERED_RUNTIME_DOCKERFILE_SUMMARY, left out of capScoreForFindings' info cap
@@ -801,15 +800,12 @@ export const WITAN_RUBRIC_VERSION_V27 = 'witan-rubric-v27-prospective-2026-10-19
 //     entrypoint's path is not one `isV28NonProductionPath` holds for and a run configuration in
 //     the tree names it (`findV28RunConfigurationNaming`): a package.json's `scripts` values,
 //     `main`, `start` or `bin`, a Procfile line, a Dockerfile CMD or ENTRYPOINT line, a compose
-//     `command` or `entrypoint`, or a fly.toml, whose command text holds the entrypoint's path
+//     service-level `command` or `entrypoint`, or a fly.toml `[processes]` command, whose command text holds the entrypoint's path
 //     relative to the configuration's directory as a whole path token; the configuration is cited
-//     at its line. It only withdraws a finding, so it never moves a score.
-//   - A3 (19 Dec 2026): `rollback_safety_depth` admits a file under a docs/ directory only where
-//     isPotentialContentPath holds for it (migrations, drizzle, prisma and scripts are unchanged),
-//     so a Git LFS pointer to a binary docs/ file is never read and never makes A3 abstain. v27
-//     reads the same selection and abstains on such a pointer, so this is the fourth way v28 may
-//     score above v27, on A3 and the scores A3 feeds only, and each fixture that does is named with
-//     it in leaderboard/RUBRIC_CHANGELOG.md and in v28-a3-findings-scope.test.ts.
+//     at its line. Withdrawing the last capped finding can raise A3 against prior v28, but not
+//     above v27, which has no such finding.
+//   - A3 (19 Dec 2026): the proposed rollback file-type exception was withdrawn. An extension
+//     cannot establish what an LFS pointer hides; v28 retains v27's reader and abstention guard.
 // The public default remains v17; callers must opt in explicitly. This declaration carries
 // no precision or recall claim, and no holdout or calibration has run.
 export const WITAN_RUBRIC_VERSION_V28 = 'witan-rubric-v28-prospective-2026-11-20';

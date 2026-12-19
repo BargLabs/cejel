@@ -216,11 +216,13 @@ const REVIEWED_A3_READS: Readonly<Record<string, ReviewedRead>> = {
   // The second v28 card (21 Nov), items A and B: run under v28 alone (useV28OwnReadings). Every read
   // they make is attributed to dockerfile_healthcheck or health_readiness_route, neither a metric, so
   // under the v27 gate v28 carries, a pointer among them abstains A3 rather than lowering it.
-  'findV20DirectHttpServerEntrypointFile#1': { offUnderV17AndV27: V28 },
   'readV28RuntimeHealthcheckCoverage#0': { offUnderV17AndV27: V28 },
   'evidenceForRelativeAtLine#2': { offUnderV17AndV27: V28 },
   'evidenceForRelative#12': { offUnderV17AndV27: V28 },
+  // Candidate request access and server-shape checks are attributed to the health-route signal.
   'fileContains#4': { offUnderV17AndV27: V28 },
+  'fileContains#5': { offUnderV17AndV27: V28 },
+  'fileContains#6': { offUnderV17AndV27: V28 },
   // The v28 A3 findings-scope card (19 Dec), item B: the run configurations that name the
   // health-route entrypoint, and the citation of the one found. Both run under v28 alone, after the
   // finding's other conditions hold, and are read unattributed (withoutContentReadAttribution): a

@@ -22,7 +22,22 @@ repository is not a standard, it is a rumor with a number attached — see this 
 README, "The public leaderboard: what we redact, what we exclude, and where we were wrong"
 section, which this changelog continues.
 
-## 2026-12-19 (v28 A3 findings scope) — under v28, the uncovered-runtime-Dockerfile finding no longer caps A3, the health-route finding needs a run configuration that names the entrypoint, and `rollback_safety_depth` reads a docs/ file only where it can read it as text; v17-v27 byte-identical to main and to v0.7.0; v28 above v27 only by the rollback reading among this card's items; no fingerprint moved; no published score moved
+## 2026-12-19 — review corrections to prospective v28 A3 findings scope
+
+The proposed rollback file-type exception was withdrawn: extensions do not establish whether an
+LFS pointer hides rollback text. v28 retains the v27 rollback reader and its abstention guard.
+The health-route reading checks bounded candidates rather than letting a mock or unconfigured
+entrypoint hide a later configured one. Compose role evidence comes only from service-level commands;
+Fly role evidence comes only from `[processes]` commands. Unsupported configuration forms earn no
+role evidence. Withdrawing a final capped finding can raise A3 against prior v28 (a synthetic case
+moves from 3.4 to 3.5); it does not raise A3 above v27 in that case. The public default remains v17.
+
+The measurement immediately below describes the earlier branch scoring code at `5876859da`, not
+this revision. Its rollback and role-evidence counts and its fixture attribution do not establish
+this revision's results. A new whole-corpus measurement has not been run for these corrections;
+no holdout or calibration ran. The synthetic regression tests cover the corrected cases.
+
+## Historical measurement: 2026-12-19 (v28 A3 findings scope) — under v28, the uncovered-runtime-Dockerfile finding no longer caps A3, the health-route finding needs a run configuration that names the entrypoint, and `rollback_safety_depth` reads a docs/ file only where it can read it as text; v17-v27 byte-identical to main and to v0.7.0; v28 above v27 only by the rollback reading among this card's items; no fingerprint moved; no published score moved
 
 **Status.** Prospective, v28 only. No holdout or calibration ran, and this entry makes no precision
 or recall claim. The public default stays v17.

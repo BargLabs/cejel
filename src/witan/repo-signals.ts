@@ -4884,11 +4884,6 @@ function collectA3ProdReadinessEvidence(
     findServerEntrypointFile(repoPath, repoFiles, useV27Detectors) ??
     v20DirectHttpEntrypoint ??
     null;
-  // v28 (21 Nov, item B): the v20 line's direct HTTP entrypoint, for the health-route finding alone.
-  // It does not enter the applicability gate above, which v28 keeps as v27 has it.
-  const v28HealthRouteEntrypoint = useV28OwnReadings
-    ? (serverEntrypoint ?? findV20DirectHttpServerEntrypointFile(repoPath, repoFiles))
-    : null;
   const runtimeContainer = useV27Detectors
     ? findRuntimeContainerEntrypointFile(repoPath, repoFiles, useV20ExplicitGaps)
     : null;
@@ -4994,20 +4989,13 @@ function collectA3ProdReadinessEvidence(
     observabilityDepthReads,
     useV23WithheldPathAbstention,
   );
-  // v28 (A3 item C, 19 Dec): a file under a docs/ directory is admitted only where
-  // isPotentialContentPath holds for it, so a Git LFS pointer to a binary docs/ file (a design file,
-  // an image) is never read and never makes A3 abstain under v27's pointer gate, which v28 carries.
-  // A file under migrations, drizzle, prisma or scripts is admitted as before.
   const rollbackSafetyCount = withContentReadSignal('A3', 'rollback_safety_depth', () =>
     countFilesContaining(
       repoPath,
       repoFiles.filter(
         (file) =>
           (!useV27Detectors || isAuthoredProductionPath(file)) &&
-          (useV28OwnReadings
-            ? /(^|\/)(migrations?|drizzle|prisma|scripts)\//.test(file) ||
-              (/(^|\/)docs\//.test(file) && isPotentialContentPath(file))
-            : /(^|\/)(docs|migrations?|drizzle|prisma|scripts)\//.test(file)),
+          /(^|\/)(docs|migrations?|drizzle|prisma|scripts)\//.test(file),
       ),
       /rollback|roll back|migration safety|down migration|reversible|undo migration/i,
     ),
@@ -5258,49 +5246,39 @@ function collectA3ProdReadinessEvidence(
     // Item B: the v20 health-route finding, withheld where a file it would read was withheld. Since
     // 19 Dec it also needs role evidence: the entrypoint's path is not one isV28NonProductionPath
     // holds for, and a run configuration in the tree names it (findV28RunConfigurationNaming), which
-    // is cited at its line beside the finding. The entrypoint is read as before; the run
+    // is cited at its line beside the finding. Entrypoint candidates are bounded; the run
     // configurations are read after it, unattributed, so a pointer or unreadable one names nothing:
     // it withdraws the finding and makes no criterion abstain.
-    if (
-      v28HealthRouteEntrypoint &&
-      !v28HealthReadinessRouteWithheld &&
-      withContentReadSignal('A3', 'health_readiness_route', () =>
-        fileContains(
-          repoPath,
-          v28HealthRouteEntrypoint,
-          /\b(?:request|req)\.(?:url|path|pathname|method)\b/i,
-        ),
-      ) &&
-      healthChecks.length === 0 &&
-      !hasV20HealthOrReadinessRoute &&
-      !isV28NonProductionPath(v28HealthRouteEntrypoint)
-    ) {
-      const runConfiguration = withoutContentReadAttribution(() =>
-        findV28RunConfigurationNaming(repoPath, repoFiles, v28HealthRouteEntrypoint),
-      );
-      if (runConfiguration) {
+    if (!v28HealthReadinessRouteWithheld && healthChecks.length === 0 && !hasV20HealthOrReadinessRoute) {
+      // Check each bounded entrypoint candidate: a mock or an unconfigured server must not hide
+      // a later production server. Preserve the existing preferred candidate and 30-file bound.
+      const candidates = [...new Set([
+        ...(serverEntrypoint ? [serverEntrypoint] : []),
+        ...repoFiles.filter((file) => /\.[cm]?[jt]sx?$/i.test(file) && isAuthoredProductionPath(file) && !isV28NonProductionPath(file)).slice(0, 30),
+      ])];
+      for (const entrypoint of candidates) {
+        if (isV28NonProductionPath(entrypoint)) continue;
+        const handlesRequests = withContentReadSignal('A3', 'health_readiness_route', () =>
+          fileContains(repoPath, entrypoint, /\b(?:request|req)\.(?:url|path|pathname|method)\b/i) &&
+          (fileContains(repoPath, entrypoint, V20_DIRECT_HTTP_SERVER_PATTERN) ||
+            fileContains(repoPath, entrypoint, SERVER_ENTRYPOINT_PATTERN)),
+        );
+        if (!handlesRequests) continue;
+        const runConfiguration = withoutContentReadAttribution(() =>
+          findV28RunConfigurationNaming(repoPath, repoFiles, entrypoint),
+        );
+        if (!runConfiguration) continue;
         findings.push({
           severity: 'info',
-          summary:
-            'A production HTTP entrypoint handles requests directly but declares no health or readiness route.',
-          evidence: evidenceForRelative(
-            repoPath,
-            v28HealthRouteEntrypoint,
-            'prod_check',
-            'Production HTTP entrypoint without a health or readiness route',
-          ),
+          summary: 'A production HTTP entrypoint handles requests directly but declares no health or readiness route.',
+          evidence: evidenceForRelative(repoPath, entrypoint, 'prod_check', 'Production HTTP entrypoint without a health or readiness route'),
         });
-        evidence.push(
-          withoutContentReadAttribution(() =>
-            evidenceForRelativeAtLine(
-              repoPath,
-              runConfiguration.path,
-              'prod_check',
-              `Run configuration naming the production HTTP entrypoint ${v28HealthRouteEntrypoint}: ${runConfiguration.kind}`,
-              runConfiguration.line,
-            ),
-          ),
-        );
+        evidence.push(withoutContentReadAttribution(() =>
+          evidenceForRelativeAtLine(repoPath, runConfiguration.path, 'prod_check',
+            `Run configuration naming the production HTTP entrypoint ${entrypoint}: ${runConfiguration.kind}`,
+            runConfiguration.line),
+        ));
+        break;
       }
     }
   }
@@ -27302,7 +27280,7 @@ function v28CommandPathTokens(command: string): string[] {
  * path relative to the configuration's own directory (in the entrypoint's own directory, that is
  * its file name). The configurations read, in this order: a package.json's `scripts` values,
  * `main`, `start` and `bin`; each line of a Procfile; a Dockerfile's CMD and ENTRYPOINT lines; a
- * compose file's `command` and `entrypoint`; each line of a fly.toml. Only authored production paths
+ * compose service's `command` and `entrypoint`; fly.toml `[processes]` commands. Only authored production paths
  * are read, and a Git LFS pointer or a file that cannot be parsed names nothing. Exported for tests.
  */
 export function findV28RunConfigurationNaming(
@@ -27400,30 +27378,42 @@ export function findV28RunConfigurationNaming(
     const contents = readText(file);
     if (contents === null) continue;
     const lines = readV28YamlLines(contents);
-    for (let index = 0; index < lines.length; index += 1) {
-      const entry = lines[index] as V28YamlLine;
-      const parsed = v28YamlKey(entry.text.replace(/^-\s+/, ''));
-      if (!parsed || (parsed.key !== 'command' && parsed.key !== 'entrypoint')) continue;
-      if (parsed.value !== '' && names(file, parsed.value)) {
-        return { path: file, line: entry.line, kind: `compose ${parsed.key}` };
-      }
-      // A block sequence under the key: its items, deeper or at the key's own indent.
-      for (let next = index + 1; next < lines.length; next += 1) {
-        const item = lines[next] as V28YamlLine;
-        if (item.indent < entry.indent || !item.text.startsWith('-')) break;
-        if (item.indent === entry.indent && !item.text.startsWith('- ')) break;
-        if (names(file, item.text.replace(/^-\s*/, ''))) {
-          return { path: file, line: item.line, kind: `compose ${parsed.key}` };
+    const servicesIndex = lines.findIndex((line) => line.indent === 0 &&
+      v28YamlKey(line.text)?.key === 'services' && v28YamlKey(line.text)?.value === '');
+    if (servicesIndex === -1) continue;
+    for (const service of v28YamlMapping(v28YamlChildren(lines, servicesIndex))) {
+      if (service.value !== '') continue;
+      for (const field of v28YamlMapping(service.children)) {
+        if (field.key !== 'command' && field.key !== 'entrypoint') continue;
+        // Scalars and simple flow or block sequences only; nested environment keys are not commands.
+        if (field.value !== '' && !/^[{&*!|>]/.test(field.value) && names(file, field.value))
+          return { path: file, line: field.line, kind: `compose ${field.key}` };
+        if (field.value === '') {
+          for (const item of field.children) {
+            if (/^-\s+/.test(item.text) && names(file, item.text.replace(/^-\s+/, '')))
+              return { path: file, line: item.line, kind: `compose ${field.key}` };
+          }
         }
       }
     }
   }
 
-  return byLine(
-    authored.filter((file) => posix.basename(file) === 'fly.toml'),
-    'fly.toml',
-    (text) => (/^\s*#/.test(text) ? null : text),
-  );
+  for (const file of authored.filter((candidate) => posix.basename(candidate) === 'fly.toml')) {
+    const contents = readText(file);
+    if (contents === null) continue;
+    let processes = false;
+    const lines = contents.split(/\r?\n/);
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index] ?? '';
+      const section = /^\s*\[([^\]]+)\]\s*(?:#.*)?$/.exec(line);
+      if (section) { processes = section[1]?.trim() === 'processes'; continue; }
+      if (!processes || /^\s*#/.test(line)) continue;
+      const assignment = /^\s*[\w-]+\s*=\s*("[^"\n]*"|'[^'\n]*')\s*(?:#.*)?$/.exec(line);
+      if (assignment && names(file, assignment[1] ?? ''))
+        return { path: file, line: index + 1, kind: 'fly.toml process' };
+    }
+  }
+  return null;
 }
 
 // v20's active-HEALTHCHECK test: optional leading blanks, HEALTHCHECK, then anything but NONE. One

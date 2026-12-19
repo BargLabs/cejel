@@ -13,17 +13,15 @@ import {
   WITAN_SELECTABLE_RUBRIC_VERSIONS,
 } from '../rubric-version.js';
 import type { WitanCriterionScore, WitanReport } from '../schemas.js';
-import { buildFalseAssuranceFixture, type FalseAssuranceFixture } from './fixtures/false-assurance-fixtures.js';
-import { V28_A3_SCOPE_FIXTURES } from './fixtures/v28-a3-findings-scope-fixtures.js';
+import { buildFalseAssuranceFixture, lfsPointerFor, type FalseAssuranceFixture } from './fixtures/false-assurance-fixtures.js';
+import { V28_A3_SCOPE_FIXTURES, V28_A3_SCOPE_ITEM_A_FIXTURES, V28_A3_SCOPE_ITEM_B_FIXTURES, V28_A3_SCOPE_ITEM_C_FIXTURES } from './fixtures/v28-a3-findings-scope-fixtures.js';
 import { v28Rises } from './v28-rises.js';
 
-// goal_cejel_v28_a3_findings_scope_2026-12-09 (operator rulings of 9 Dec 2026). Three v28 A3
-// readings are narrowed to what they establish, under v28 only:
+// goal_cejel_v28_a3_findings_scope_2026-12-09: two v28 A3 findings readings are narrowed:
 //   A. the healthcheck info finding of v28's own item A is reported but no longer caps A3;
 //   B. the health-route info finding fires only where the entrypoint's path is not a non-production
 //      path and a run configuration in the tree names it, which the finding's criterion cites;
-//   C. rollback_safety_depth admits a docs/ file only where it can be read as text, so a Git LFS
-//      pointer to a binary docs/ file is never read and never makes A3 abstain.
+// The proposed rollback file-type exception was withdrawn; v27's reader and guard remain.
 // Every other rubric reads every fixture here exactly as main did before this change: the pins in
 // fixtures/v28-a3-findings-scope-main-pins.json were captured from main 9e14d0bba's scoring code.
 
@@ -73,9 +71,6 @@ const runConfigurationCitations = (name: string) =>
   criterion(name, V28, 'A3')
     .evidence.filter(({ label }) => RUN_CONFIGURATION_LABEL.test(label))
     .map(({ path, line }) => [path, line]);
-
-const metricValue = (name: string, rubricVersion: string, metric: string) =>
-  criterion(name, rubricVersion, 'A3').metrics.find((entry) => entry.name === metric)?.value;
 
 const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 
@@ -153,43 +148,69 @@ describe('item B: the health-route finding fires only where a run configuration 
   });
 });
 
-describe('item C: a docs/ file is read for rollback_safety_depth only where it can be read as text', () => {
-  it('a binary design file under docs/ as a Git LFS pointer: v28 scores A3 and counts the migration', () => {
-    const name = 'v28-a3scope-c-docs-design-file-pointer';
-    expect(criterion(name, V28, 'A3').status).not.toBe('insufficient_data');
-    expect(metricValue(name, V28, 'rollback_safety_depth')).toBe(1);
-    expect(criterion(name, V27, 'A3').status).toBe('insufficient_data');
-  });
-
-  it('docs/rollback.md mentioning rollback is still counted under v28', () => {
-    const name = 'v28-a3scope-c-docs-rollback-note';
-    expect(metricValue(name, V28, 'rollback_safety_depth')).toBe(2);
+describe('the rollback reader retains the v27 guard', () => {
+  it('abstains on the design pointer and counts ordinary text when it is readable', () => {
+    for (const name of ['v28-a3scope-c-docs-design-file-pointer', 'v28-a3scope-c-docs-rollback-note']) {
+      expect(criterion(name, V28, 'A3').status).toBe('insufficient_data');
+      expect(criterion(name, V27, 'A3').status).toBe('insufficient_data');
+    }
   });
 });
 
-// Every fixture here on which v28 scores above v27, by any exit v28Rises counts, with its item.
-// Item A only removes a cap v28's own item A added, and item B only withdraws a finding, so neither
-// raises v28 above v27; item C does where v27 abstains on the pointer.
-const DECLARED_RISES: Readonly<Record<string, 'C'>> = {
-  'v28-a3scope-c-docs-design-file-pointer': 'C',
-  'v28-a3scope-c-docs-rollback-note': 'C',
-};
-
-describe('no rise above v27 except by item C', () => {
-  it('every v28 rise over v27 is a declared item C fixture', () => {
-    const risen: Record<string, string[]> = {};
+describe('no rise above v27 by the findings-scope changes', () => {
+  it('does not raise A3 in the card fixtures', () => {
     for (const { name } of V28_A3_SCOPE_FIXTURES) {
-      const moved = v28Rises(score(name, V27), score(name, V28));
-      if (moved.length > 0) risen[name] = moved;
+      expect(v28Rises(score(name, V27), score(name, V28)), name).toEqual([]);
     }
-    expect(Object.keys(risen).sort()).toEqual(Object.keys(DECLARED_RISES).sort());
   });
+});
 
-  it('items A and B never raise A3 above v27', () => {
-    for (const { name } of V28_A3_SCOPE_FIXTURES) {
-      if (DECLARED_RISES[name]) continue;
-      expect(criterion(name, V28, 'A3').score, name).toBeLessThanOrEqual(criterion(name, V27, 'A3').score);
+// Additional synthetic cases do not change the historical main-report pin set above.
+describe('review regressions', () => {
+  function synthetic(files: Readonly<Record<string, string | null>>, rubricVersion = V28): WitanCriterionScore {
+    const repoPath = buildFalseAssuranceFixture({ name: 'review-regression', issue: '#517', purpose: 'regression', commits: [files] });
+    const report = scoreRepoWithPublicCejel({ repoPath, productSlug: 'review-regression', productDisplayName: 'Review regression',
+      generatedAt: '2026-12-19T00:00:00.000Z', rubricVersion, ingestPatterns: [], autoDiscoverIngest: false });
+    return report.criteria.find(({ id }) => id === 'A3') as WitanCriterionScore;
+  }
+  const noRole = V28_A3_SCOPE_ITEM_B_FIXTURES[1]!.commits[0]!;
+  it.each([
+    ['compose environment', { 'docker-compose.yml': 'services:\n  app:\n    image: example/service\n    command: node other.js\n    environment:\n      command: node server/index.js\n' }],
+    ['fly environment', { 'fly.toml': 'app = "svc"\n[env]\n  MESSAGE = "see server/index.js"\n' }],
+  ])('does not treat %s as a run command', (_name, extra) => {
+    expect(synthetic({ ...noRole, ...extra }).findings.filter(({ summary }) => summary === HEALTH_ROUTE)).toEqual([]);
+  });
+  it.each([
+    ['compose', { 'docker-compose.yml': 'services:\n  app:\n    command: node server/index.js\n' }],
+    ['fly', { 'fly.toml': '[processes]\n  app = "node server/index.js"\n' }],
+  ])('recognizes a %s runtime command', (_name, extra) => {
+    expect(synthetic({ ...noRole, ...extra }).findings.filter(({ summary }) => summary === HEALTH_ROUTE)).toHaveLength(1);
+  });
+  it('continues past a mock entrypoint to a configured production entrypoint', () => {
+    const mock = V28_A3_SCOPE_ITEM_B_FIXTURES[2]!.commits[0]!;
+    const live = "import http from 'node:http';\nhttp.createServer((request,response)=>response.end(request.method)).listen(5301);\n";
+    const result = synthetic({ ...mock, 'zzz/live.js': live,
+      'package.json': JSON.stringify({name:'svc', scripts:{build:'node scripts/build.js', start:'node zzz/live.js'}}) });
+    expect(result.findings.filter(({ summary }) => summary === HEALTH_ROUTE).map(({ evidence }) => evidence?.path)).toEqual(['zzz/live.js']);
+  });
+  it('does not score through an LFS pointer among the newly read candidates', () => {
+    const result = synthetic({ ...noRole, 'zzz/live.js': lfsPointerFor('server source'),
+      'package.json': JSON.stringify({ name: 'svc', scripts: { start: 'node zzz/live.js' } }) });
+    expect(result.status).toBe('insufficient_data');
+  });
+  it('counts rollback text in AsciiDoc and even in a file with an asset extension', () => {
+    const base = V28_A3_SCOPE_ITEM_C_FIXTURES[0]!.commits[0]!;
+    for (const file of ['docs/rollback.adoc', 'docs/design/brand.fig']) {
+      const result = synthetic({ ...base, 'docs/design/brand.fig': null, [file]: 'rollback to the previous release\n' });
+      expect(result.metrics.find(({ name }) => name === 'rollback_safety_depth')?.value).toBe(2);
     }
+  });
+  it('withdrawing the last capped finding can raise prior v28 but not v27', () => {
+    const base = V28_A3_SCOPE_ITEM_A_FIXTURES[1]!.commits[0]!;
+    const pkg = JSON.parse(base['package.json'] as string); delete pkg.main; delete pkg.scripts.start;
+    const files = { ...base, 'package.json': JSON.stringify(pkg), Dockerfile: (base.Dockerfile as string).replace('server.js', 'other.js') };
+    expect(synthetic(files).score).toBe(3.5);
+    expect(synthetic(files, V27).score).toBe(3.5);
   });
 });
 

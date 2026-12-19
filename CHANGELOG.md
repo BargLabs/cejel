@@ -18,19 +18,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- **Prospective rubric v28 only: three A3 readings narrowed to what they establish.** Under
-  `witan-rubric-v28-prospective-2026-11-20`, selected with `--rubric-pin`: the informational
-  finding for a runtime Dockerfile that no source gives a healthcheck is still reported, with its
-  evidence, but no longer caps A3's score at 3.4 (v20's finding of the same text keeps its cap);
-  the finding "A production HTTP entrypoint handles requests directly but declares no health or
-  readiness route." fires only where the entrypoint is not at a test, mock, demo, example,
-  vendored or CI path and a run configuration in the tree (a package.json script, `main`,
-  `start` or `bin`, a Procfile, a Dockerfile `CMD` or `ENTRYPOINT`, a compose `command` or
-  `entrypoint`, or a fly.toml) names it, and A3 then cites that configuration at its line; and
-  `rollback_safety_depth` reads a file under `docs/` only where Cejel reads that file type as
-  text, so a Git LFS pointer to a binary design file or image there no longer makes A3 abstain.
-  Every other rubric, the public default v17 included, is unchanged. No holdout or calibration
-  ran. See `leaderboard/RUBRIC_CHANGELOG.md`, 2026-12-19.
+- **Prospective rubric v28 only: A3 findings scope.** The informational finding for an
+  uncovered runtime Dockerfile remains visible without capping A3. The health-route finding
+  requires a production entrypoint named by a supported run configuration. Compose service-level
+  commands and Fly process commands are recognized; unrelated configuration values are not.
+  Withdrawing the last capped finding can raise A3 compared with prior v28. The proposed rollback
+  file-type exception was withdrawn: v28 retains the existing rollback reader and LFS abstention
+  guard. Other rubrics and the v17 default are unchanged. No holdout or calibration ran; see
+  `leaderboard/RUBRIC_CHANGELOG.md`, 2026-12-19.
 
 ## [0.7.0] — 2026-12-16
 

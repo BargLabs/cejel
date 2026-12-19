@@ -180,7 +180,7 @@ describe('v28 declared scope', () => {
       expect(block).toContain(item);
     }
     expect(block).toContain(
-      'may score above v27 only\n// by items B to D of the A1 readings, by A2 item C, by the A5 reading below and by the fourth\n// card\'s A3 rollback reading below',
+      'may score above v27 only\n// by items B to D of the A1 readings, by A2 item C and by the A5 reading below',
     );
     expect(block).toContain('On 21 Nov 2026 (operator ruling 50');
     expect(block).toContain('readV28A5ClaimStatus');
@@ -196,8 +196,8 @@ describe('v28 declared scope', () => {
     expect(block.split('//   - A3 (19 Dec 2026): ').length - 1).toBe(3);
     expect(block).toContain('WITAN_V28_UNCOVERED_RUNTIME_DOCKERFILE_SUMMARY');
     expect(block).toContain('findV28RunConfigurationNaming');
-    expect(block).toContain('this is the fourth way v28 may');
-    expect(block).toContain('It only withdraws a finding, so it never moves a score.');
+    expect(block).toContain('the proposed rollback file-type exception was withdrawn');
+    expect(block).toContain('Withdrawing the last capped finding can raise A3 against prior v28');
     expect(block).toContain('leaderboard/RUBRIC_CHANGELOG.md');
     expect(block).toContain('The public default remains v17');
     expect(block).toContain('no precision or recall claim');

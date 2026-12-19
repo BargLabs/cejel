@@ -1,0 +1,11 @@
+[
+  {
+    "statement": "When a finding depends on a run configuration, verify the command is in a runnable field at the right nesting level, and continue past ineligible candidates. Do not infer the contents of an LFS pointer from its file extension: a text reader may read that filename and the pointer can hide relevant evidence.",
+    "scope": ["dev-task", "review"],
+    "tags": ["cejel", "evidence-discipline", "configuration", "lfs"],
+    "anchors": [],
+    "movesWhen": {"kind": "anchorless-by-nature", "reason": "A general review practice for configuration evidence and withheld content, applicable across scanners."},
+    "stagingVersion": 2,
+    "lastSeenAt": "2026-12-19T00:00:00.000Z"
+  }
+]
