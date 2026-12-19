@@ -221,7 +221,14 @@ const REVIEWED_A3_READS: Readonly<Record<string, ReviewedRead>> = {
   'evidenceForRelativeAtLine#2': { offUnderV17AndV27: V28 },
   'evidenceForRelative#12': { offUnderV17AndV27: V28 },
   'fileContains#4': { offUnderV17AndV27: V28 },
+  // The v28 A3 findings-scope card (19 Dec), item B: the run configurations that name the
+  // health-route entrypoint, and the citation of the one found. Both run under v28 alone, after the
+  // finding's other conditions hold, and are read unattributed (withoutContentReadAttribution): a
+  // pointer among them names nothing, so it withdraws the finding and makes A3 neither abstain nor
+  // lower.
+  'findV28RunConfigurationNaming#0': { offUnderV17AndV27: V28 },
   'evidenceForRelative#13': { offUnderV17AndV27: V28 },
+  'evidenceForRelativeAtLine#3': { offUnderV17AndV27: V28 },
 };
 
 describe('v27 A3 floor guard, part 1: every A3 content read is named and paired', () => {

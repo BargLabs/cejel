@@ -101,7 +101,9 @@ const STRUCTURALLY_UNREACHABLE_CRITERIA = ['B1', 'B5'] as const;
 // v28-a3-a2-readings.test.ts measures theirs. Extending the corpus to
 // reach them would move every pinned fingerprint, which the change that declared v28 may not do.
 // Re-measured 2026-11-21 with v28's A5 claim-status reading, which no specimen's claim source
-// reaches either; v28-a5-claim-status.test.ts measures it.
+// reaches either; v28-a5-claim-status.test.ts measures it. Re-measured 2026-12-19 with the A3
+// findings-scope card (no healthcheck cap, a run configuration for the health-route finding, docs/
+// files read only as text): no specimen moved; v28-a3-findings-scope.test.ts measures it.
 const DECLARED_BEHAVIOURALLY_IDENTICAL: readonly (readonly string[])[] = [
   [WITAN_RUBRIC_VERSION_V27, WITAN_RUBRIC_VERSION_V28],
 ];
