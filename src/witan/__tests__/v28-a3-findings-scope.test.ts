@@ -13,7 +13,7 @@ import {
   WITAN_SELECTABLE_RUBRIC_VERSIONS,
 } from '../rubric-version.js';
 import type { WitanCriterionScore, WitanReport } from '../schemas.js';
-import { buildFalseAssuranceFixture } from './fixtures/false-assurance-fixtures.js';
+import { buildFalseAssuranceFixture, type FalseAssuranceFixture } from './fixtures/false-assurance-fixtures.js';
 import { V28_A3_SCOPE_FIXTURES } from './fixtures/v28-a3-findings-scope-fixtures.js';
 import { v28Rises } from './v28-rises.js';
 
@@ -87,7 +87,8 @@ function reportHash(name: string, rubricVersion: string): string {
 }
 
 beforeAll(() => {
-  for (const fixture of V28_A3_SCOPE_FIXTURES) dirs.set(fixture.name, buildFalseAssuranceFixture(fixture));
+  // The builder reads only `name` and `commits`; its issue and purpose fields describe other cards.
+  for (const fixture of V28_A3_SCOPE_FIXTURES) dirs.set(fixture.name, buildFalseAssuranceFixture(fixture as FalseAssuranceFixture));
 }, 120_000);
 
 describe('item A: the healthcheck finding is reported and never caps A3 under v28', () => {

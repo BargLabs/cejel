@@ -154,6 +154,13 @@ export function usesV27FalseAssuranceClosure(rubricVersion: string): boolean {
   return rubricVersion === WITAN_RUBRIC_VERSION_V27;
 }
 
+// v28 (A3 item A, 21 Nov; capping withdrawn 19 Dec): the info finding v28's item A reports for each
+// runtime Dockerfile no source gives a healthcheck. Under v28 the scorer reports it but leaves it out
+// of A3's findings cap (scoring.ts, capScoreForFindings). v20's finding has the same text and is
+// still capped under v20, because the exclusion is keyed on the rubric as well as this summary.
+export const WITAN_V28_UNCOVERED_RUNTIME_DOCKERFILE_SUMMARY =
+  'A runtime Dockerfile declares no active HEALTHCHECK instruction.';
+
 // witan-rubric-v28's own readings (A1 items B, C and D of the WITAN_RUBRIC_VERSION_V28
 // declaration). Checked against V28 alone; every other rubric stays byte-stable.
 export function usesV28OwnReadings(rubricVersion: string): boolean {
@@ -4987,13 +4994,20 @@ function collectA3ProdReadinessEvidence(
     observabilityDepthReads,
     useV23WithheldPathAbstention,
   );
+  // v28 (A3 item C, 19 Dec): a file under a docs/ directory is admitted only where
+  // isPotentialContentPath holds for it, so a Git LFS pointer to a binary docs/ file (a design file,
+  // an image) is never read and never makes A3 abstain under v27's pointer gate, which v28 carries.
+  // A file under migrations, drizzle, prisma or scripts is admitted as before.
   const rollbackSafetyCount = withContentReadSignal('A3', 'rollback_safety_depth', () =>
     countFilesContaining(
       repoPath,
       repoFiles.filter(
         (file) =>
           (!useV27Detectors || isAuthoredProductionPath(file)) &&
-          /(^|\/)(docs|migrations?|drizzle|prisma|scripts)\//.test(file),
+          (useV28OwnReadings
+            ? /(^|\/)(migrations?|drizzle|prisma|scripts)\//.test(file) ||
+              (/(^|\/)docs\//.test(file) && isPotentialContentPath(file))
+            : /(^|\/)(docs|migrations?|drizzle|prisma|scripts)\//.test(file)),
       ),
       /rollback|roll back|migration safety|down migration|reversible|undo migration/i,
     ),
@@ -5231,7 +5245,7 @@ function collectA3ProdReadinessEvidence(
       if (sources.length === 0) {
         findings.push({
           severity: 'info',
-          summary: 'A runtime Dockerfile declares no active HEALTHCHECK instruction.',
+          summary: WITAN_V28_UNCOVERED_RUNTIME_DOCKERFILE_SUMMARY,
           evidence: evidenceForRelative(
             repoPath,
             dockerfile,
@@ -5241,7 +5255,12 @@ function collectA3ProdReadinessEvidence(
         });
       }
     }
-    // Item B: the v20 health-route finding, withheld where a file it would read was withheld.
+    // Item B: the v20 health-route finding, withheld where a file it would read was withheld. Since
+    // 19 Dec it also needs role evidence: the entrypoint's path is not one isV28NonProductionPath
+    // holds for, and a run configuration in the tree names it (findV28RunConfigurationNaming), which
+    // is cited at its line beside the finding. The entrypoint is read as before; the run
+    // configurations are read after it, unattributed, so a pointer or unreadable one names nothing:
+    // it withdraws the finding and makes no criterion abstain.
     if (
       v28HealthRouteEntrypoint &&
       !v28HealthReadinessRouteWithheld &&
@@ -5253,19 +5272,36 @@ function collectA3ProdReadinessEvidence(
         ),
       ) &&
       healthChecks.length === 0 &&
-      !hasV20HealthOrReadinessRoute
+      !hasV20HealthOrReadinessRoute &&
+      !isV28NonProductionPath(v28HealthRouteEntrypoint)
     ) {
-      findings.push({
-        severity: 'info',
-        summary:
-          'A production HTTP entrypoint handles requests directly but declares no health or readiness route.',
-        evidence: evidenceForRelative(
-          repoPath,
-          v28HealthRouteEntrypoint,
-          'prod_check',
-          'Production HTTP entrypoint without a health or readiness route',
-        ),
-      });
+      const runConfiguration = withoutContentReadAttribution(() =>
+        findV28RunConfigurationNaming(repoPath, repoFiles, v28HealthRouteEntrypoint),
+      );
+      if (runConfiguration) {
+        findings.push({
+          severity: 'info',
+          summary:
+            'A production HTTP entrypoint handles requests directly but declares no health or readiness route.',
+          evidence: evidenceForRelative(
+            repoPath,
+            v28HealthRouteEntrypoint,
+            'prod_check',
+            'Production HTTP entrypoint without a health or readiness route',
+          ),
+        });
+        evidence.push(
+          withoutContentReadAttribution(() =>
+            evidenceForRelativeAtLine(
+              repoPath,
+              runConfiguration.path,
+              'prod_check',
+              `Run configuration naming the production HTTP entrypoint ${v28HealthRouteEntrypoint}: ${runConfiguration.kind}`,
+              runConfiguration.line,
+            ),
+          ),
+        );
+      }
     }
   }
   if (!workflow && releaseDeployConfigs.length === 0) {
@@ -27238,6 +27274,155 @@ function isRuntimeContainerEntrypointFile(
       (useV20NodeEntrypoints &&
         V20_NODE_RUNTIME_CONTAINER_COMMAND_PATTERN.test(effectiveCommand))) &&
     !NON_RUNTIME_CONTAINER_COMMAND_PATTERN.test(effectiveCommand)
+  );
+}
+
+/** A run configuration that names an entrypoint, cited at the line that names it. */
+export interface V28RunConfiguration {
+  readonly path: string;
+  readonly line: number;
+  readonly kind: string;
+}
+
+const V28_DOCKERFILE_RUN_CONFIGURATION_PATTERN = /(?:^|\/)(?:Dockerfile(?:\.[\w.-]+)?|[\w.-]+\.Dockerfile)$/i;
+
+// The whole path tokens of a command: split at blanks, quotes, backticks, commas, brackets,
+// parentheses, `=`, `;`, `&` and `|`, with a leading `./` dropped. A token is compared whole, so
+// `bin/server.js` does not name `server.js`.
+function v28CommandPathTokens(command: string): string[] {
+  return command
+    .split(/[\s"'`,;&|()[\]{}=]+/)
+    .filter((token) => token.length > 0)
+    .map((token) => token.replace(/^(?:\.\/)+/, ''));
+}
+
+/**
+ * v28 (A3 item B, 19 Dec): the first run configuration in the tree that names `entrypoint`, or null.
+ * A configuration names it where a command it holds has, as a whole path token, the entrypoint's
+ * path relative to the configuration's own directory (in the entrypoint's own directory, that is
+ * its file name). The configurations read, in this order: a package.json's `scripts` values,
+ * `main`, `start` and `bin`; each line of a Procfile; a Dockerfile's CMD and ENTRYPOINT lines; a
+ * compose file's `command` and `entrypoint`; each line of a fly.toml. Only authored production paths
+ * are read, and a Git LFS pointer or a file that cannot be parsed names nothing. Exported for tests.
+ */
+export function findV28RunConfigurationNaming(
+  repoPath: string,
+  repoFiles: readonly string[],
+  entrypoint: string,
+): V28RunConfiguration | null {
+  const names = (configuration: string, command: string): boolean => {
+    const expected = posix.relative(posix.dirname(configuration), entrypoint);
+    return v28CommandPathTokens(command).includes(expected);
+  };
+  const readText = (file: string): string | null => {
+    const fullPath = join(repoPath, file);
+    if (!isRegularFile(fullPath)) return null;
+    const contents = readRepoText(fullPath, 'utf8');
+    return contents === '' || isGitLfsPointerText(contents) ? null : contents;
+  };
+  const authored = repoFiles.filter((file) => isAuthoredProductionPath(file));
+  const lineOf = (contents: string, needle: string): number => {
+    const index = contents.split(/\r?\n/).findIndex((text) => text.includes(needle));
+    return index === -1 ? 1 : index + 1;
+  };
+
+  for (const file of authored.filter((candidate) => posix.basename(candidate) === 'package.json')) {
+    const contents = readText(file);
+    if (contents === null) continue;
+    let manifest: unknown;
+    try {
+      manifest = JSON.parse(contents);
+    } catch {
+      continue;
+    }
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) continue;
+    const record = manifest as Record<string, unknown>;
+    const commands: { field: string; value: string }[] = [];
+    const scripts = record.scripts;
+    if (scripts && typeof scripts === 'object' && !Array.isArray(scripts)) {
+      for (const [name, value] of Object.entries(scripts as Record<string, unknown>)) {
+        if (typeof value === 'string') commands.push({ field: `script ${name}`, value });
+      }
+    }
+    for (const field of ['main', 'start'] as const) {
+      const value = record[field];
+      if (typeof value === 'string') commands.push({ field, value });
+    }
+    const bin = record.bin;
+    if (typeof bin === 'string') commands.push({ field: 'bin', value: bin });
+    else if (bin && typeof bin === 'object' && !Array.isArray(bin)) {
+      for (const [name, value] of Object.entries(bin as Record<string, unknown>)) {
+        if (typeof value === 'string') commands.push({ field: `bin ${name}`, value });
+      }
+    }
+    const naming = commands
+      .filter(({ value }) => names(file, value))
+      .map(({ field, value }) => ({ field, line: lineOf(contents, JSON.stringify(value)) }))
+      .sort((a, b) => a.line - b.line)[0];
+    if (naming) return { path: file, line: naming.line, kind: `package.json ${naming.field}` };
+  }
+
+  const byLine = (
+    files: readonly string[],
+    kind: string,
+    command: (text: string) => string | null,
+  ): V28RunConfiguration | null => {
+    for (const file of files) {
+      const contents = readText(file);
+      if (contents === null) continue;
+      const lines = contents.split(/\r?\n/);
+      for (let index = 0; index < lines.length; index += 1) {
+        const text = command(lines[index] ?? '');
+        if (text !== null && names(file, text)) return { path: file, line: index + 1, kind };
+      }
+    }
+    return null;
+  };
+
+  const procfile = byLine(
+    authored.filter((file) => posix.basename(file) === 'Procfile'),
+    'Procfile process',
+    (text) => (/^\s*#/.test(text) ? null : text.replace(/^\s*[\w.-]+\s*:/, '')),
+  );
+  if (procfile) return procfile;
+
+  const dockerfile = byLine(
+    authored.filter((file) => V28_DOCKERFILE_RUN_CONFIGURATION_PATTERN.test(file)),
+    'Dockerfile CMD or ENTRYPOINT',
+    (text) => {
+      const match = /^\s*(?:CMD|ENTRYPOINT)\b(.*)$/i.exec(text);
+      return match ? (match[1] ?? '') : null;
+    },
+  );
+  if (dockerfile) return dockerfile;
+
+  for (const file of authored.filter((candidate) => V28_COMPOSE_FILE_PATTERN.test(candidate))) {
+    const contents = readText(file);
+    if (contents === null) continue;
+    const lines = readV28YamlLines(contents);
+    for (let index = 0; index < lines.length; index += 1) {
+      const entry = lines[index] as V28YamlLine;
+      const parsed = v28YamlKey(entry.text.replace(/^-\s+/, ''));
+      if (!parsed || (parsed.key !== 'command' && parsed.key !== 'entrypoint')) continue;
+      if (parsed.value !== '' && names(file, parsed.value)) {
+        return { path: file, line: entry.line, kind: `compose ${parsed.key}` };
+      }
+      // A block sequence under the key: its items, deeper or at the key's own indent.
+      for (let next = index + 1; next < lines.length; next += 1) {
+        const item = lines[next] as V28YamlLine;
+        if (item.indent < entry.indent || !item.text.startsWith('-')) break;
+        if (item.indent === entry.indent && !item.text.startsWith('- ')) break;
+        if (names(file, item.text.replace(/^-\s*/, ''))) {
+          return { path: file, line: item.line, kind: `compose ${parsed.key}` };
+        }
+      }
+    }
+  }
+
+  return byLine(
+    authored.filter((file) => posix.basename(file) === 'fly.toml'),
+    'fly.toml',
+    (text) => (/^\s*#/.test(text) ? null : text),
   );
 }
 
