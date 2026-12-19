@@ -76,7 +76,8 @@ const b3 = (name: string, rubricVersion: string) => criterion(name, rubricVersio
 const metricOf = (name: string, rubricVersion: string, metric: string) =>
   a1(name, rubricVersion).metrics?.find((candidate) => candidate.name === metric);
 const runnerConfigurationCount = (name: string, rubricVersion: string) =>
-  metricOf(name, rubricVersion, 'verification_script_ratio')?.components?.find(({ label }) => label === 'test-runner configuration')?.count;
+  metricOf(name, rubricVersion, 'verification_script_ratio')?.presentation?.components?.find(({ label }) => label === 'test-runner configuration')
+    ?.count;
 const trackedFiles = (dir: string): string[] =>
   execFileSync('git', ['ls-files', '-z'], { cwd: dir, env: HERMETIC_GIT_ENV, encoding: 'utf8' }).split('\0').filter(Boolean);
 const flutterRunners = (name: string) => {
@@ -165,7 +166,10 @@ describe('item A: Flutter runner-configuration credit needs a real test in its o
         ({ path, line, label }) => path === 'package.json' && line === 8 && /^Configured test runner \(react-scripts test/.test(label),
       ),
     ).toBe(true);
-    expect(metricOf(react, WITAN_RUBRIC_VERSION_V28, 'verification_script_ratio')?.components?.find(({ label }) => label === 'test command')?.count).toBe(1);
+    expect(
+      metricOf(react, WITAN_RUBRIC_VERSION_V28, 'verification_script_ratio')?.presentation?.components?.find(({ label }) => label === 'test command')
+        ?.count,
+    ).toBe(1);
   });
 });
 
@@ -194,7 +198,15 @@ describe('item B: a support conftest.py leaves both sides of the non-hollow test
     expect(share(name, WITAN_RUBRIC_VERSION_V28).nonHollow).toBe(0);
     expect(share(name, WITAN_RUBRIC_VERSION_V27).nonHollow).toBe(0);
     expect(a1(name, WITAN_RUBRIC_VERSION_V28).score).toBe(a1(name, WITAN_RUBRIC_VERSION_V27).score);
-    expect(a1(name, WITAN_RUBRIC_VERSION_V28).findings).toEqual(a1(name, WITAN_RUBRIC_VERSION_V27).findings);
+    expect(a1(name, WITAN_RUBRIC_VERSION_V28).status).toBe(a1(name, WITAN_RUBRIC_VERSION_V27).status);
+    // The same findings at the same file and line; the metric-derived finding's pointer names the
+    // conftest.py as support, not as a file rated hollow in the share.
+    const strip = (rubricVersion: string) =>
+      a1(name, rubricVersion).findings.map(({ evidence, ...finding }) => ({ ...finding, path: evidence?.path, line: evidence?.line }));
+    expect(strip(WITAN_RUBRIC_VERSION_V28)).toEqual(strip(WITAN_RUBRIC_VERSION_V27));
+    expect(a1(name, WITAN_RUBRIC_VERSION_V28).findings.map(({ evidence }) => evidence?.label)).not.toContain(
+      'Rated hollow under this rubric: runs no test (conftest)',
+    );
   });
 
   it('a genuinely hollow test stays hollow beside an omitted support conftest', () => {
@@ -236,7 +248,10 @@ describe('item C: connected workflows are reported, with no B3 score or metric c
       expect(after.findings, name).toEqual(before.findings);
       expect(after.evidence.slice(0, before.evidence.length), name).toEqual(before.evidence);
       const added = after.evidence.slice(before.evidence.length);
-      expect(added.length, name).toBeGreaterThan(0);
+      // A B3 that abstains on a Git LFS pointer (v27's gate, which v28 carries) cites only its
+      // pointers, so the reading adds nothing to it; everywhere else it is cited.
+      if (before.status === 'insufficient_data') expect(added, name).toEqual([]);
+      else expect(added.length, name).toBeGreaterThan(0);
       expect(added.length, name).toBeLessThanOrEqual(8);
       for (const { label } of added) {
         expect(label, name).toMatch(CONNECTED_LABEL);
@@ -320,10 +335,12 @@ describe('item C: connected workflows are reported, with no B3 score or metric c
     for (const relationship of relationships) expect(relationship).toMatchObject({ status: 'not_resolved', reason: 'cycle' });
   });
 
-  it('an unreadable upstream leaves the reference not resolved', () => {
-    expect(connected('v28rc5c-unreadable-upstream').relationships).toEqual([
-      expect.objectContaining({ status: 'not_resolved', reason: 'unread', reference: 'build' }),
-    ]);
+  it('an unreadable upstream leaves the reference not resolved; B3 keeps v27\'s abstention', () => {
+    const name = 'v28rc5c-unreadable-upstream';
+    expect(connected(name).relationships).toEqual([expect.objectContaining({ status: 'not_resolved', reason: 'unread', reference: 'build' })]);
+    expect(connected(name).unread).toEqual(['.github/workflows/build.yml']);
+    expect(b3(name, WITAN_RUBRIC_VERSION_V28).status).toBe('insufficient_data');
+    expect(b3(name, WITAN_RUBRIC_VERSION_V28)).toEqual(b3(name, WITAN_RUBRIC_VERSION_V27));
   });
 
   it('cache-restored artifacts establish no provenance: the reading is unchanged by them', () => {

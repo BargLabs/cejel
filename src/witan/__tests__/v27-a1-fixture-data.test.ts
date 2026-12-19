@@ -207,8 +207,11 @@ describe('item C — how a fixture data file is counted, as the code stands (no 
     const score = a1(CARD_REPOSITORY, rubricVersion);
     // 9 tests, the conftest.py and the fixture data file, over 2 source files.
     expect(metric(score, 'test_to_source_ratio')).toEqual([11, 2]);
-    // The 9 tests and the conftest.py; v27 rates the conftest.py hollow.
-    expect(metric(score, 'non_hollow_test_share')).toEqual([rubricVersion === V27 || rubricVersion === WITAN_RUBRIC_VERSION_V28 ? 9 : 10, 10]);
+    // The 9 tests and the conftest.py; v27 rates the conftest.py hollow; v28 (rc.5 item B) leaves
+    // the support conftest.py out of both sides.
+    expect(metric(score, 'non_hollow_test_share')).toEqual(
+      rubricVersion === WITAN_RUBRIC_VERSION_V28 ? [9, 9] : [rubricVersion === V27 ? 9 : 10, 10],
+    );
   });
 
   it.each(WITAN_SELECTABLE_RUBRIC_VERSIONS)('%s: src/__tests__/__fixtures__/users.ts is counted in both, rated hollow in the share', (rubricVersion) => {
@@ -255,7 +258,14 @@ describe('byte identity — every rubric but v27 equals main; under v27 only A1\
 });
 
 // Item F of the second v28 card (21 Nov): the fixtures a v28 item reaches, each with its item.
-const V28_REACHES: Readonly<Record<string, string>> = {};
+// rc.5 item B (19 Dec): each holds a support conftest.py that v28 leaves out of the share.
+const V28_REACHES: Readonly<Record<string, string>> = {
+  'a1-fixture-data-nine-tests-conftest-auth-fixtures': 'rc.5 B',
+  'a1-fixture-data-named-fixture-outside-fixtures-dir': 'rc.5 B',
+  'a1-fixture-data-dunder-fixtures-dir': 'rc.5 B',
+  'a1-fixture-data-control-test-in-fixtures-dir': 'rc.5 B',
+  'a1-fixture-data-ten-conftests': 'rc.5 B',
+};
 
 describe('v28 equals v27 on these fixtures, report identifier aside, except where a v28 item reaches one', () => {
   it('every fixture', () => {

@@ -209,7 +209,14 @@ describe('item C — the investigated shape (no code change)', () => {
 });
 
 // Item F of the second v28 card (21 Nov): the fixtures a v28 item reaches, each with its item.
-const V28_REACHES: Readonly<Record<string, string>> = {};
+// rc.5 item C (19 Dec): a local reusable-workflow call is cited as a connected-workflow reading in
+// B3's evidence; evidence only, no B3 score or metric moves (v28-rc5-test-ci-scope.test.ts).
+const V28_REACHES: Readonly<Record<string, string>> = {
+  'gate-env-reusable-called-job': 'rc.5 C',
+  'gate-env-reusable-called-job-ungated': 'rc.5 C',
+  'gate-env-own-gated-reusable-ungated': 'rc.5 C',
+  'cite-ungated-reusable-deploy': 'rc.5 C',
+};
 
 describe('v28 equals v27 on these fixtures, report identifier aside, except where a v28 item reaches one', () => {
   it('every fixture', () => {

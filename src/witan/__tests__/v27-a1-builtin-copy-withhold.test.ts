@@ -151,7 +151,32 @@ describe('#664: a copy through a builtin is never credited under v27', () => {
 });
 
 // Item F of the second v28 card (21 Nov): the fixtures a v28 item reaches, each with its item.
-const V28_REACHES: Readonly<Record<string, string>> = {};
+// rc.5 item B (19 Dec): each holds a conftest.py the pytest collection analysis establishes as
+// support, which v28 leaves out of both sides of non_hollow_test_share and cites as support.
+const V28_REACHES: Readonly<Record<string, string>> = Object.fromEntries(
+  [
+    'a1al-g-imported-module-patches-builtins-list',
+    'a1al-g-second-conftest-dunder-builtins-tuple',
+    'a1al-g-plugin-names-builtins-helper-list-copy',
+    'a1al-g-control-slice-copy-beside-builtins',
+    'a1al-g-control-star-copy-beside-builtins',
+    'a1al-g-control-list-copy-no-builtins-named',
+    'a1al-g-tuple-copy-no-builtins-named',
+    'a1al-g-helper-list-src-no-builtins-named',
+    'a1al-g-control-method-copy-beside-builtins',
+    'a1al-g-frame-f-builtins',
+    'a1al-g-fullwidth-builtins-import',
+    'a1al-g-patch-under-vendor',
+    'a1al-g-patch-under-build',
+    'a1al-g-patch-under-dist',
+    'a1al-g-patch-under-venv',
+    'a1al-g-patch-under-coverage',
+    'a1al-g-p-plugin-f-builtins',
+    'a1al-g-sys-modules-joined-name',
+    'a1al-g-conftest-global-from-another-module',
+    'a1al-g-extension-module-beside-tests',
+  ].map((name) => [name, 'rc.5 B']),
+);
 
 describe('v28 equals v27 on these fixtures, report identifier aside, except where a v28 item reaches one', () => {
   it('every fixture', () => {
