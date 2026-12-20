@@ -78,5 +78,25 @@
     },
     "stagingVersion": 2,
     "lastSeenAt": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "statement": "Before squash-merging a pull request that cites its own intermediate commits as measurement evidence, ensure those commits remain reachable through an appropriate evidence ref. Otherwise a green pull-request citation check can become a failing main-branch check after the merge.",
+    "scope": [
+      "dev-task",
+      "review"
+    ],
+    "tags": [
+      "cejel",
+      "evidence-discipline",
+      "squash-merge",
+      "ci"
+    ],
+    "anchors": [],
+    "movesWhen": {
+      "kind": "anchorless-by-nature",
+      "reason": "A general evidence-retention practice for squash merges and commit citations."
+    },
+    "stagingVersion": 2,
+    "lastSeenAt": "2026-12-20T00:00:00.000Z"
   }
 ]
