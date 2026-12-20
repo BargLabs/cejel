@@ -22,6 +22,129 @@ repository is not a standard, it is a rumor with a number attached — see this 
 README, "The public leaderboard: what we redact, what we exclude, and where we were wrong"
 section, which this changelog continues.
 
+## 2026-12-20 (rc.5) — prospective v28 only: Flutter credit needs a real test, a support conftest.py leaves the non-hollow share, B3 reports connected workflows; v17-v27 unchanged; v28 can rise above v27 by the support-file item; no published score moved
+
+**Status.** Prospective, v28 only (goal_cejel_v28_rc5_test_ci_scope_2026-12-19; the operator
+directed v28-only corrections with v27 unchanged). No holdout or calibration ran, and this entry
+makes no precision, recall or promotion claim. Nothing here is drawn from a development case. The
+public default stays v17.
+
+**What changed** (each gated on `usesV28OwnReadings`; the v28 declaration in
+`src/witan/rubric-version.ts` states each one, dated 19 Dec 2026):
+- **Item A (A1, narrows item D).** A `flutter_test` dev dependency alone earns no credit. A
+  repository earns at most one Flutter runner-configuration credit, however many manifests
+  qualify. The manifest must not sit beneath a test, example, demo, fixture, sample, mock,
+  vendored or CI directory (`isV28NonProductionPath`), nor a template or generated one. Its own
+  package (by path: a nested pubspec.yaml starts another package) must hold a tracked, readable
+  `test/**/*_test.dart`. Readable means a regular file within the content limit that is not a Git
+  LFS pointer. That file must hold a recognised declaration:
+  - an uncommented `test(` or `testWidgets(` call with a literal description and a function
+    literal;
+  - no `skip:` other than `false` on the call or on an enclosing `group(`, and no library-level
+    `@Skip(`;
+  - a body that reads as asserting under the share's own reading and calls `expect(` on a subject
+    that is not a literal.
+
+  Anything else earns nothing: a skipped, commented-out or scaffold-only test, an unreadable file,
+  qualified or `.skip` group calls, or any form the bounded lexer cannot place. Parsing refuses
+  beyond 64 nested interpolations or
+  two million bracket, argument and assertion-scan work units. The manifest and test are cited at their lines. A
+  test's existence is not evidence that it ran or passed. Without an eligible test this Flutter
+  reading adds no credit, so a dependency alone neither softens v27's no-concrete-test finding nor
+  lifts its score, and an unread test fabricates no absence. .NET and react-scripts credit is
+  unchanged. Item A narrows existing v28 item D; a qualifying Flutter test can still raise v28
+  above v27 by item D. Item B can also raise it.
+- **Item B (A1).** A conftest.py that the pytest collection analysis establishes as support leaves
+  both the numerator and the denominator of `non_hollow_test_share`. Established means two things:
+  no `python_files` in force for a run that collects it may match it, and no such run may read a
+  configuration above the repository root. Such a file is cited as support, not as a test, and A1's
+  note says how many were left out. Where `python_files` may match it, or collection cannot be ruled
+  out, v27's treatment stands. Hook, skip and deselection rules still govern the tests. A
+  repository of support files alone keeps v27's zero. `test_to_source_ratio` is unchanged, and A1's
+  note says it still counts these files as test surface and that neither metric counts executed
+  tests. A genuinely hollow or skipped test stays hollow. **This raises v28 above v27** where v27
+  rated an asserting support conftest.py hollow; every synthetic fixture that rises is listed below.
+- **Item C (B3, evidence only).** `readV28ConnectedWorkflows` is a bounded (64 workflows, 128 reusable-workflow traversals, 8
+  pointers), offline reading of the repository's own GitHub Actions workflows. It resolves a
+  `workflow_run` name that exactly one inventoried workflow carries, and a local
+  `uses: ./.github/workflows/...` whose tracked path is readable. Each is cited at the referencing line
+  with the workflow it resolves to.
+  - A `completed` reference is described as a completion trigger only. It is not a successful
+    run, a test result, a shared commit or artifact provenance.
+  - A call is described as a call, not an additional independent check.
+  - An upstream-success requirement is reported only where each recognized publishing job's own `if:` has a
+    top-level `&&` term `github.event.workflow_run.conclusion == 'success'`. An `||`, an unknown
+    expression or a missing condition does not count.
+  - Other triggers (such as `workflow_dispatch`) are named without claiming they reach
+    publication; their checks and the overall release gate are not established. An incomplete
+    reusable-workflow traversal also prevents a positive guard claim.
+  - Unresolved, ambiguous, dynamic, unread, untracked, unplaced and cyclic references are
+    disclosed as not resolved, never as absences or successes.
+
+  No B3 metric, finding, note, condition or score moves. #517's release-without-gate rule is
+  unchanged, and no workflow is counted because its upstream completed, its name matches, it
+  restores cached artifacts or it was dispatched by hand. Where B3 abstains on a Git LFS pointer,
+  the abstention is v27's and the reading adds nothing. Not read: a monorepo root's workflows,
+  remote reusable workflows, and job conditions inherited through `needs:`.
+
+### rc.5 synthetic measurement — 2026-12-20
+
+The unchanged whole-rubric measurement driver scored the same **1,401 synthetic fixtures and
+32 behaviour fixtures** in three checkouts: main at `8a318f99cebf57d72868218e020b3a8dd4669e4b`,
+v0.7.0 at `309dae8fb2297653ce009c6aaf0bbce8d5602802`, and the rc.5 recovery working tree.
+Each checkout was measured in four disjoint passes with identical fixture inputs, 12 rubric
+versions and zero measurement errors. The working tree included the rc.5 corrections not yet
+committed at measurement time; its `repo-signals.ts`, `rubric-version.ts`, `scoring.ts`,
+and rc.5 fixture SHA-256 values were respectively
+`68ea164a3eb33f3656b5df2cee6afaa420c52e5a44ddb204d3756584c3d29eb0`,
+`6640ab8874178338c9e743b9dac0bdfb2abd09c22f0b1e88139febe1fc68e70f`,
+`839f5da66dd1d2bb89fbe8745dfe5052969389e0d68cf52d44a49ca6d73a181c`, and
+`beead52feb4417701c168beba6ca0f7d91fc5f13300d23c241c47552879369bc`.
+
+Against **each** baseline, v17–v27 produced 15,400 identical synthetic report hashes
+(1,400 fixtures × 11 versions) and 352 identical behaviour report hashes (32 × 11), with
+zero differences. One symlink-dependent synthetic fixture was excluded from cross-checkout
+comparison because its result depends on checkout path. Against main's prior v28, 1,095
+comparable synthetic reports were identical and 305 differed; all 32 behaviour reports were
+identical. Differences include evidence and descriptions, not just scoring. The behaviour
+fingerprint test passed without changing its pin. No B3 score, status, native score, metric or
+finding changed in the comparable synthetic or behaviour fixtures.
+
+The complete set of 19 synthetic fixtures with a criterion score or status change against prior
+v28 is below. Numbers are before → after; A1 status is shown only when changed. Process-trust
+scores did not change. The verdict for `a1wh-tox-default-python-files` changed from
+`unverified` to `at_risk`; other verdicts did not change.
+
+| Synthetic fixture | A1 score | Overall score | Code-trust score | A1 status |
+| --- | --- | --- | --- | --- |
+| `a1-fixture-data-control-test-in-fixtures-dir` | 2.2 → 2.3 | 1.4 → 1.4 | 1.5 → 1.5 | — |
+| `a1-fixture-data-dunder-fixtures-dir` | 2 → 2.3 | 1.4 → 1.4 | 1.4 → 1.5 | — |
+| `a1-fixture-data-named-fixture-outside-fixtures-dir` | 2.2 → 2.3 | 1.4 → 1.4 | 1.5 → 1.5 | — |
+| `a1-fixture-data-nine-tests-conftest-auth-fixtures` | 2.2 → 2.3 | 1.4 → 1.4 | 1.5 → 1.5 | — |
+| `a1-fixture-data-ten-conftests` | 2 → 2.3 | 1.4 → 1.4 | 1.4 → 1.5 | — |
+| `a1rm-conftest-asserting-helper` | 2.1 → 2.3 | 1.4 → 1.4 | 1.4 → 1.5 | — |
+| `a1rm-conftest-nonroot-defines-tests` | 2.2 → 2.3 | 1.4 → 1.4 | 1.5 → 1.5 | — |
+| `a1wh-tox-default-python-files` | 2.4 → 2.6 | 1.4 → 1.5 | 1.5 → 1.6 | — |
+| `review-a1-name-shaped-conftest-rated-hollow` | 2.5 → 2.8 | 1.7 → 1.8 | 1.5 → 1.7 | — |
+| `v28rc5a-flutter-comment-only-test` | 2.1 → 1.8 | 1.1 → 0.9 | 2.1 → 1.8 | verified → warning |
+| `v28rc5a-flutter-dependency-without-tests` | 0.3 → 0 | 0.2 → 0 | 0.3 → 0 | — |
+| `v28rc5a-flutter-duplicate-manifests` | 2.3 → 2.1 | 1.2 → 1.1 | 2.3 → 2.1 | — |
+| `v28rc5a-flutter-generated-example-template-manifests` | 2.3 → 1.8 | 1.2 → 0.9 | 2.3 → 1.8 | verified → warning |
+| `v28rc5a-flutter-nested-package-boundary` | 2.1 → 1.8 | 1.1 → 0.9 | 2.1 → 1.8 | verified → warning |
+| `v28rc5a-flutter-scaffold-only-test` | 2.1 → 1.8 | 1.1 → 0.9 | 2.1 → 1.8 | verified → warning |
+| `v28rc5a-flutter-skipped-test` | 2.1 → 1.8 | 1.1 → 0.9 | 2.1 → 1.8 | verified → warning |
+| `v28rc5a-flutter-two-independent-packages` | 2.3 → 2.1 | 1.2 → 1.1 | 2.3 → 2.1 | — |
+| `v28rc5a-flutter-two-related-packages` | 2.3 → 2.1 | 1.2 → 1.1 | 2.3 → 2.1 | — |
+| `v28rc5b-asserting-test-and-support-conftest` | 1.8 → 2.1 | 0.6 → 0.7 | 1.2 → 1.3 | — |
+
+The complete set of synthetic fixtures whose v28 score rises above v27 from the rc.5 support
+`conftest.py` denominator correction is: `a1-fixture-data-control-test-in-fixtures-dir`, `a1-fixture-data-dunder-fixtures-dir`, `a1-fixture-data-named-fixture-outside-fixtures-dir`, `a1-fixture-data-nine-tests-conftest-auth-fixtures`, `a1-fixture-data-ten-conftests`, `a1rm-conftest-asserting-helper`, `a1rm-conftest-nonroot-defines-tests`, `a1wh-tox-default-python-files`, `review-a1-name-shaped-conftest-rated-hollow`, `v28rc5b-asserting-test-and-support-conftest`. The table gives their exact
+A1 and aggregate changes from prior v28; for these fixtures prior v28 and v27 have the same
+listed scores. Other measured v28-over-v27 rises belong to previously recorded v28 items,
+including runner recognition and coverage evidence, rather than this denominator correction.
+This is synthetic regression evidence, not a population, precision or recall claim.
+
+
 ## 2026-12-19 — review corrections to prospective v28 A3 findings scope
 
 The proposed rollback file-type exception was withdrawn: extensions do not establish whether an

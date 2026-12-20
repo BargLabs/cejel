@@ -3290,7 +3290,8 @@ function v28CrossesPackageBoundary(file: string, packageDir: string, manifests: 
  */
 function v28FlutterRunnerTest(repoPath: string, manifest: string, repoFiles: readonly string[]): V28A1Pointer | undefined {
   const packageDir = manifest.includes('/') ? manifest.slice(0, manifest.lastIndexOf('/') + 1) : '';
-  const manifests = new Set(repoFiles.filter((file) => /(^|\/)pubspec\.yaml$/.test(file)));
+  // A withheld nested manifest still establishes a package boundary by path.
+  const manifests = new Set([...repoFiles, ...withheldRepoPaths().map(({ path }) => path)].filter((file) => /(^|\/)pubspec\.yaml$/.test(file)));
   const testRoot = `${packageDir}test/`;
   let read = 0;
   for (const file of repoFiles) {
@@ -3322,6 +3323,7 @@ function v28MaskDart(contents: string): string | undefined {
     for (let at = from; at < to; at += 1) if (out[at] !== '\n') out[at] = ' ';
   };
   const isIdentifier = (character: string | undefined) => character !== undefined && /[A-Za-z0-9_$]/.test(character);
+  let interpolationDepth = 0;
   let scanString: (start: number) => number | undefined = () => undefined;
   // Code from `start`; with `closer`, up to the `}` that closes an interpolation, returning its index.
   const scanCode = (start: number, closer: boolean): number | undefined => {
@@ -3389,7 +3391,10 @@ function v28MaskDart(contents: string): string | undefined {
         return at;
       }
       if (!raw && contents[at] === '$' && contents[at + 1] === '{') {
+        if (interpolationDepth >= 64) return undefined;
+        interpolationDepth += 1;
         const end = scanCode(at + 2, true);
+        interpolationDepth -= 1;
         if (end === undefined) return undefined;
         at = end + 1;
         continue;
@@ -3402,10 +3407,11 @@ function v28MaskDart(contents: string): string | undefined {
 }
 
 /** The index of the bracket that closes the one at `open` in masked code, or -1. */
-function v28ClosingBracket(code: string, open: number): number {
+function v28ClosingBracket(code: string, open: number, budget: { remaining: number }): number {
   const pairs: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
   const stack: string[] = [];
   for (let at = open; at < code.length; at += 1) {
+    if (--budget.remaining < 0) return -1;
     const character = code[at] as string;
     if (pairs[character] !== undefined) stack.push(pairs[character] as string);
     else if (character === ')' || character === ']' || character === '}') {
@@ -3417,11 +3423,12 @@ function v28ClosingBracket(code: string, open: number): number {
 }
 
 /** The top-level comma-separated arguments of masked code, each with its offset in `code`. */
-function v28TopLevelArguments(code: string, from: number, to: number): { text: string; at: number }[] {
+function v28TopLevelArguments(code: string, from: number, to: number, budget: { remaining: number }): { text: string; at: number }[] {
   const args: { text: string; at: number }[] = [];
   let depth = 0;
   let start = from;
   for (let at = from; at < to; at += 1) {
+    if (--budget.remaining < 0) return [];
     const character = code[at];
     if (character === '(' || character === '[' || character === '{') depth += 1;
     else if (character === ')' || character === ']' || character === '}') depth -= 1;
@@ -3446,6 +3453,15 @@ function v28DartSkips(args: readonly { text: string }[]): boolean {
 // A literal subject: `expect(true, isTrue)` or `expect(1, 1)` asserts nothing about the code. A
 // string literal is blanked in masked code, so it reads as an empty subject.
 const V28_DART_LITERAL_SUBJECT_PATTERN = /^(?:true|false|null|-?\d+(?:\.\d+)?|)$/;
+// A compound expression made entirely of constants is still a scaffold, e.g. true == true or
+// 1 + 1. Require at least one identifier other than literal keywords after removing numeric literals.
+function v28DartHasNonLiteralSubject(subject: string): boolean {
+  if (V28_DART_LITERAL_SUBJECT_PATTERN.test(subject)) return false;
+  const withoutNumbers = subject.replace(/\b(?:0x[0-9a-f_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:e[+-]?\d[\d_]*)?)\b/gi, ' ');
+  return (withoutNumbers.match(/[A-Za-z_$][A-Za-z0-9_$]*/g) ?? []).some(
+    (word) => !['true', 'false', 'null', 'const'].includes(word),
+  );
+}
 
 /**
  * The 1-based line of the first Dart test declaration the reader credits, or undefined. Recognised,
@@ -3461,18 +3477,45 @@ const V28_DART_LITERAL_SUBJECT_PATTERN = /^(?:true|false|null|-?\d+(?:\.\d+)?|)$
  */
 function v28DartAssertingTestLine(contents: string): number | undefined {
   const code = v28MaskDart(contents);
-  if (code === undefined || /@Skip\s*\(/.test(code)) return undefined;
+  if (code === undefined) return undefined;
+  // Every repeated scan draws from one file-wide budget. If it runs out, nothing is credited.
+  const budget = { remaining: 2_000_000 };
+  // Qualified Skip annotations and qualified/group.skip calls are unsupported. They may disable
+  // nested tests, so never infer credit through them. Comments and strings are already masked.
+  for (const match of code.matchAll(/(?<![\w$])Skip\s*\(/g)) {
+    let before = (match.index ?? 0) - 1;
+    while (before >= 0 && /[\w$.\s]/.test(code[before] as string)) {
+      if (--budget.remaining < 0) return undefined;
+      before -= 1;
+    }
+    if (code[before] === '@') return undefined;
+  }
+  for (const match of code.matchAll(/(?<![\w$])group\s*(?:\.|\()/g)) {
+    if (match[0].trimEnd().endsWith('.')) return undefined;
+    let before = (match.index ?? 0) - 1;
+    while (before >= 0 && /\s/.test(code[before] as string)) {
+      if (--budget.remaining < 0) return undefined;
+      before -= 1;
+    }
+    if (code[before] === '.') return undefined;
+  }
   const calls = (names: string) => [...code.matchAll(new RegExp(`(?<![\\w$.])(?:${names})\\s*\\(`, 'g'))];
   const precededByStatement = (index: number): boolean => {
-    const before = code.slice(0, index).trimEnd();
-    if (before === '') return true;
-    const last = before[before.length - 1] as string;
-    return '{};(,'.includes(last) || before.endsWith('=>');
+    let before = index - 1;
+    while (before >= 0 && /\s/.test(code[before] as string)) {
+      if (--budget.remaining < 0) return false;
+      before -= 1;
+    }
+    if (before < 0) return true;
+    const last = code[before] as string;
+    return '{};(,'.includes(last) || (last === '>' && code[before - 1] === '=');
   };
   const callArgs = (match: RegExpMatchArray) => {
     const open = (match.index ?? 0) + match[0].length - 1;
-    const close = v28ClosingBracket(code, open);
-    return close === -1 ? undefined : { open, close, args: v28TopLevelArguments(code, open + 1, close) };
+    const close = v28ClosingBracket(code, open, budget);
+    if (close === -1) return undefined;
+    const args = v28TopLevelArguments(code, open + 1, close, budget);
+    return budget.remaining < 0 ? undefined : { open, close, args };
   };
   const skippedGroups: [number, number][] = [];
   for (const group of calls('group')) {
@@ -3483,7 +3526,12 @@ function v28DartAssertingTestLine(contents: string): number | undefined {
   for (const declaration of calls('test|testWidgets')) {
     const index = declaration.index ?? 0;
     if (!precededByStatement(index)) continue;
-    if (skippedGroups.some(([open, close]) => index > open && index < close)) continue;
+    let inSkippedGroup = false;
+    for (const [open, close] of skippedGroups) {
+      if (--budget.remaining < 0) return undefined;
+      if (index > open && index < close) { inSkippedGroup = true; break; }
+    }
+    if (inSkippedGroup) continue;
     const read = callArgs(declaration);
     if (read === undefined) continue;
     const [description, callback, ...named] = read.args;
@@ -3496,21 +3544,24 @@ function v28DartAssertingTestLine(contents: string): number | undefined {
     let body: string;
     if (literal[1] === '{') {
       const open = callback.at + literal[0].length - 1;
-      const close = v28ClosingBracket(code, open);
+      const close = v28ClosingBracket(code, open, budget);
       if (close === -1 || code.slice(close + 1, callback.at + callback.text.length).trim() !== '') continue;
       body = code.slice(open + 1, close);
     } else {
       body = callback.text.slice(literal[0].length);
     }
+    // The assertion check and expect search each scan the body; charge them too.
+    budget.remaining -= body.length * 2;
+    if (budget.remaining < 0) return undefined;
     if (!readsAsAsserting(body, () => maskCommentsAndStrings(body))) continue;
     const subjects = [...body.matchAll(/(?<![\w$.])expect\s*\(/g)].flatMap((call) => {
       const open = (call.index ?? 0) + call[0].length - 1;
-      const close = v28ClosingBracket(body, open);
+      const close = v28ClosingBracket(body, open, budget);
       if (close === -1) return [];
-      const [subject] = v28TopLevelArguments(body, open + 1, close);
+      const [subject] = v28TopLevelArguments(body, open + 1, close, budget);
       return subject === undefined ? [] : [subject.text.trim()];
     });
-    if (!subjects.some((subject) => !V28_DART_LITERAL_SUBJECT_PATTERN.test(subject))) continue;
+    if (!subjects.some(v28DartHasNonLiteralSubject)) continue;
     return v28LineOfIndex(code, index);
   }
   return undefined;
@@ -8605,6 +8656,7 @@ function collectB3CiDisciplineEvidence(
 /** At most this many workflows are read, and this many evidence pointers are added. */
 const V28_CONNECTED_WORKFLOW_LIMIT = 64;
 const V28_CONNECTED_EVIDENCE_LIMIT = 8;
+const V28_CONNECTED_CALL_LIMIT = 128;
 const V28_UPSTREAM_SUCCESS_ATOM_PATTERN =
   /^(?:github\.event\.workflow_run\.conclusion[ \t]*==[ \t]*'success'|'success'[ \t]*==[ \t]*github\.event\.workflow_run\.conclusion)$/i;
 
@@ -8628,12 +8680,14 @@ export interface V28WorkflowRelationship {
 export interface V28ReleaseGate {
   /** A workflow with a `workflow_run` trigger and a job that publishes, releases or deploys. */
   readonly workflow: string;
-  /** The guarding `if:` line where every publishing job requires success, else the first job that does not. */
+  /** The guarding `if:` line where every recognized publishing job requires success, else the first that does not. */
   readonly line: number;
   readonly job: string;
-  /** Every publishing job's own `if:` has a top-level `&&` term requiring the upstream run's success. */
+  /** Every recognized publishing job's own `if:` has a top-level `&&` term requiring upstream success. */
   readonly automaticSuccessRequired: boolean;
-  /** The workflow's other triggers, any of which can reach publication without that condition. */
+  /** False if a reusable publishing path could not be completely examined. */
+  readonly analysisComplete: boolean;
+  /** The workflow's other triggers; whether their paths can publish is not established. */
   readonly otherTriggers: readonly string[];
 }
 
@@ -8644,6 +8698,8 @@ export interface V28ConnectedWorkflows {
   readonly unread: readonly string[];
   /** Workflows past V28_CONNECTED_WORKFLOW_LIMIT, not read. */
   readonly notInventoried: number;
+  /** An inventoried workflow to cite if only the truncation disclosure remains. */
+  readonly anchor?: string;
 }
 
 /** A workflow's own name, as GitHub reads it: its top-level `name:`, else its path; unknown where not placed. */
@@ -8782,6 +8838,8 @@ function v28PublishingJobs(
   tracked: ReadonlySet<string>,
   depth: number,
   visited: Set<string>,
+  state: { incomplete: boolean },
+  budget: { remaining: number },
 ): WorkflowJob[] {
   const jobs = workflowJobs(contents, () => false);
   const publishingKeys = new Set<number>();
@@ -8796,25 +8854,35 @@ function v28PublishingJobs(
   }
   return jobs.filter((job) => {
     if ([...publishingKeys].some((key) => key > job.start && key < job.end)) return true;
-    const local = job.target === undefined ? null : LOCAL_REUSABLE_WORKFLOW_PATTERN.exec(job.target);
-    const called = local?.[1];
-    if (called === undefined || !tracked.has(called) || depth >= REUSABLE_WORKFLOW_MAX_DEPTH || visited.has(called)) return false;
-    visited.add(called);
+    if (job.target === undefined) return false;
+    const called = LOCAL_REUSABLE_WORKFLOW_PATTERN.exec(job.target)?.[1];
+    if (called === undefined || !tracked.has(called) || depth >= REUSABLE_WORKFLOW_MAX_DEPTH || visited.has(called) || budget.remaining <= 0) {
+      state.incomplete = true;
+      return false;
+    }
+    budget.remaining -= 1;
+    const nextVisited = new Set(visited);
+    nextVisited.add(called);
     const text = readRepoText(join(repoPath, called), 'utf8');
-    if (text === '' || isGitLfsPointerText(text) || YAML_LINE_BREAK_NOT_SPLIT_PATTERN.test(text)) return false;
-    return v28PublishingJobs(repoPath, text, tracked, depth + 1, visited).length > 0;
+    if (text === '' || isGitLfsPointerText(text) || YAML_LINE_BREAK_NOT_SPLIT_PATTERN.test(text)) {
+      state.incomplete = true;
+      return false;
+    }
+    return v28PublishingJobs(repoPath, text, tracked, depth + 1, nextVisited, state, budget).length > 0;
   });
 }
 
-/** The nodes on a cycle of `edges` (a self-loop included), by Tarjan's strongly connected components. */
-function v28CycleNodes(edges: readonly (readonly [string, string])[]): Set<string> {
+/** Edges on a cycle (a self-loop included), by Tarjan's strongly connected components. */
+function v28CycleEdges(edges: readonly (readonly [string, string])[]): Set<string> {
   const next = new Map<string, string[]>();
   for (const [from, to] of edges) next.set(from, [...(next.get(from) ?? []), to]);
   const index = new Map<string, number>();
   const low = new Map<string, number>();
   const stack: string[] = [];
   const onStack = new Set<string>();
-  const cyclic = new Set<string>();
+  const componentByNode = new Map<string, number>();
+  const componentSizes = new Map<number, number>();
+  let componentCount = 0;
   let counter = 0;
   const visit = (node: string) => {
     index.set(node, counter);
@@ -8838,10 +8906,16 @@ function v28CycleNodes(edges: readonly (readonly [string, string])[]): Set<strin
       component.push(member);
       if (member === node) break;
     }
-    if (component.length > 1 || (next.get(node) ?? []).includes(node)) for (const member of component) cyclic.add(member);
+    const id = componentCount++;
+    componentSizes.set(id, component.length);
+    for (const member of component) componentByNode.set(member, id);
   };
   for (const node of next.keys()) if (!index.has(node)) visit(node);
-  return cyclic;
+  return new Set(edges.filter(([from, to]) => {
+    const id = componentByNode.get(from);
+    return id !== undefined && id === componentByNode.get(to) &&
+      ((componentSizes.get(id) ?? 0) > 1 || from === to);
+  }).map(([from, to]) => JSON.stringify([from, to])));
 }
 
 /**
@@ -8855,15 +8929,18 @@ export function readV28ConnectedWorkflows(repoPath: string, repoFiles: readonly 
     const inventory = all.slice(0, V28_CONNECTED_WORKFLOW_LIMIT);
     const notInventoried = all.length - inventory.length;
     const tracked = new Set(repoFiles);
+    const withheld = new Set(withheldRepoPaths().map(({ path }) => path).filter(isGitHubActionsWorkflow));
     const read = inventory.map((file) => {
       const text = readRepoText(join(repoPath, file), 'utf8');
       const readable = text !== '' && !isGitLfsPointerText(text) && !YAML_LINE_BREAK_NOT_SPLIT_PATTERN.test(text);
       return { file, contents: readable ? text : undefined, name: readable ? v28WorkflowName(text, file) : undefined };
     });
-    const unread = read.filter(({ contents }) => contents === undefined).map(({ file }) => file);
-    const unknownNames = read.filter(({ name }) => name === undefined).length + notInventoried;
+    const unread = [...new Set([...read.filter(({ contents }) => contents === undefined).map(({ file }) => file), ...withheld])];
+    const unknownNames = read.filter(({ name }) => name === undefined).length + notInventoried + withheld.size;
     const relationships: V28WorkflowRelationship[] = [];
     const gates: V28ReleaseGate[] = [];
+    const readableWorkflows = new Set(read.filter(({ contents }) => contents !== undefined).map(({ file }) => file));
+    const callBudget = { remaining: V28_CONNECTED_CALL_LIMIT };
     const resolve = (value: string): Pick<V28WorkflowRelationship, 'status' | 'to' | 'reason' | 'reference'> => {
       if (/\$\{\{|[*?[\]]/.test(value)) return { status: 'not_resolved', reason: 'dynamic', reference: '(dynamic expression)' };
       const matches = read.filter(({ name }) => name === value);
@@ -8905,40 +8982,45 @@ export function readV28ConnectedWorkflows(repoPath: string, repoFiles: readonly 
             ? { kind: 'workflow_call', from: file, line, reference: '(dynamic expression)', status: 'not_resolved', reason: 'dynamic' }
             : local === undefined
               ? { kind: 'workflow_call', from: file, line, reference: target, status: 'not_resolved', reason: 'not_placed' }
-              : tracked.has(local)
-                ? { kind: 'workflow_call', from: file, line, reference: target, status: 'resolved', to: local }
-                : { kind: 'workflow_call', from: file, line, reference: target, status: 'not_resolved', reason: 'untracked' },
+              : withheld.has(local)
+                ? { kind: 'workflow_call', from: file, line, reference: target, status: 'not_resolved', reason: 'unread' }
+                : !tracked.has(local)
+                  ? { kind: 'workflow_call', from: file, line, reference: target, status: 'not_resolved', reason: 'untracked' }
+                : !read.some((candidate) => candidate.file === local && candidate.contents !== undefined)
+                  ? { kind: 'workflow_call', from: file, line, reference: target, status: 'not_resolved', reason: 'unread' }
+                  : { kind: 'workflow_call', from: file, line, reference: target, status: 'resolved', to: local },
         );
       }
       if (triggers?.has('workflow_run') !== true) continue;
-      const publishing = v28PublishingJobs(repoPath, contents, tracked, 0, new Set([file]));
-      if (publishing.length === 0) continue;
+      const traversal = { incomplete: false };
+      const publishing = v28PublishingJobs(repoPath, contents, readableWorkflows, 0, new Set([file]), traversal, callBudget);
+      if (publishing.length === 0 && !traversal.incomplete) continue;
       const guarded = publishing.map((job) => {
         const condition = v28JobCondition(lines, job);
         return { job, condition, required: condition?.value !== undefined && v28RequiresUpstreamSuccess(condition.value) };
       });
-      const automaticSuccessRequired = guarded.every(({ required }) => required);
-      const cited = automaticSuccessRequired ? guarded[0] : guarded.find(({ required }) => !required);
-      if (cited === undefined) continue;
+      const automaticSuccessRequired = !traversal.incomplete && guarded.every(({ required }) => required);
+      const cited = guarded.find(({ required }) => !required) ?? guarded[0];
       gates.push({
         workflow: file,
-        line: cited.condition?.line ?? cited.job.start + 1,
-        job: cited.job.name ?? '(unnamed job)',
+        line: cited?.condition?.line ?? (cited ? cited.job.start + 1 : (block?.line ?? 1)),
+        job: cited?.job.name ?? '(unresolved publisher)',
         automaticSuccessRequired,
+        analysisComplete: !traversal.incomplete,
         otherTriggers: [...triggers].filter((trigger) => trigger !== 'workflow_run'),
       });
     }
     const resolvedEdges = relationships.flatMap(({ from, to, status }) =>
       status === 'resolved' && to !== undefined ? [[from, to] as const] : [],
     );
-    const cyclic = v28CycleNodes(resolvedEdges);
+    const cyclic = v28CycleEdges(resolvedEdges);
     const withCycles = relationships.map((relationship) => {
       if (relationship.status !== 'resolved' || relationship.to === undefined) return relationship;
-      if (!cyclic.has(relationship.from) || !cyclic.has(relationship.to)) return relationship;
+      if (!cyclic.has(JSON.stringify([relationship.from, relationship.to]))) return relationship;
       const { to: _to, ...rest } = relationship;
       return { ...rest, status: 'not_resolved' as const, reason: 'cycle' as const };
     });
-    return { relationships: withCycles, gates, unread, notInventoried };
+    return { relationships: withCycles, gates, unread, notInventoried, ...(inventory[0] ? { anchor: inventory[0] } : {}) };
   });
 }
 
@@ -8981,17 +9063,18 @@ function v28ConnectedWorkflowEvidence(repoPath: string, reading: V28ConnectedWor
     for (const gate of reading.gates.filter(({ workflow }) => workflow === file)) {
       const others = gate.otherTriggers.slice(0, 3).join(', ') + (gate.otherTriggers.length > 3 ? ', ...' : '');
       const label =
-        gate.otherTriggers.length === 0
+        !gate.analysisComplete
+          ? 'Release gate not established: reusable-workflow traversal is incomplete; no upstream-success guarantee is claimed'
+          : gate.otherTriggers.length === 0
           ? gate.automaticSuccessRequired
-            ? 'Release gate: every publishing job requires upstream success on the workflow_run path (a job condition; no run outcome is claimed)'
-            : `Release gate: upstream success is not required by a recognized condition on publishing job ${v28ShownReference(gate.job)}`
+            ? 'Release gate: each recognized publishing job requires upstream success on the workflow_run path (a job condition; no run outcome is claimed)'
+            : `Release gate: upstream success is not established by a recognized condition on publishing job ${v28ShownReference(gate.job)}`
           : gate.automaticSuccessRequired
-            ? `Release gate not established: the workflow_run path requires upstream success, but ${others} can reach publication; that condition does not gate it`
-            : `Release gate not established: ${others} can reach publication, and upstream success is not required by a recognized condition`;
+            ? `Release gate not established: the workflow_run path requires upstream success; ${others} also triggers this workflow, and its checks are not established`
+            : `Release gate not established: ${others} also triggers this workflow, and upstream success is not established by a recognized condition`;
       items.push({ file, line: gate.line, label });
     }
   }
-  if (items.length === 0) return [];
   for (const file of reading.unread) {
     items.push({ file, line: null, label: 'Connected-workflow reading: this workflow was not read, so no reference from it is resolved' });
   }
@@ -9000,7 +9083,7 @@ function v28ConnectedWorkflowEvidence(repoPath: string, reading: V28ConnectedWor
   const pointers = shown.map(({ file, line, label }) => evidenceForRelativeAtLine(repoPath, file, 'ci_run', a1ClauseLabel(label), line));
   if (overflow) {
     const more = items.length - shown.length;
-    const first = shown[0] ?? items[0];
+    const first = shown[0] ?? items[0] ?? (reading.anchor ? { file: reading.anchor } : undefined);
     if (first !== undefined) {
       pointers.push(
         evidenceForRelativeAtLine(

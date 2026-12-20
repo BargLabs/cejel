@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { scoreRepoWithPublicCejel } from '../public-scan.js';
+import { registerWithheldRepoPath, trackContentReads } from '../content-reads.js';
 import { readV28A1Readings, readV28ConnectedWorkflows } from '../repo-signals.js';
 import { projectWitanScoringSurface } from '../rubric-fingerprint.js';
 import { WITAN_RUBRIC_VERSION_V27, WITAN_RUBRIC_VERSION_V28 } from '../rubric-version.js';
@@ -173,6 +174,85 @@ describe('item A: Flutter runner-configuration credit needs a real test in its o
   });
 });
 
+describe('bounded Flutter source parsing', () => {
+  it('does not borrow a nested package test when its pubspec was withheld from inventory', () => {
+    const source = V28_RC5_ITEM_A_FIXTURES.find(({ name }) => name === 'v28rc5a-flutter-one-package-real-test');
+    if (!source) throw new Error('missing Flutter fixture');
+    const { ['test/add_test.dart']: test, ...files } = source.files;
+    const dir = makeRepo({ name: 'synthetic-withheld-nested-pubspec', files: {
+      ...files,
+      'test/nested/add_test.dart': test as string,
+    } });
+    const result = trackContentReads(dir, () => {
+      registerWithheldRepoPath('test/nested/pubspec.yaml', 'too_large');
+      return readV28A1Readings(dir, trackedFiles(dir));
+    }).value;
+    expect(result.runners.filter(({ kind }) => kind === 'flutter')).toEqual([]);
+  });
+
+  it.each(['true == true', '1 + 1', '(false)'])('does not credit a constant-only test subject: %s', (subject) => {
+    const source = V28_RC5_ITEM_A_FIXTURES.find(({ name }) => name === 'v28rc5a-flutter-one-package-real-test');
+    if (!source) throw new Error('missing Flutter fixture');
+    const dir = makeRepo({ name: 'synthetic-constant-assertion', files: {
+      ...source.files,
+      'test/add_test.dart': `void main() { test('x', () { expect(${subject}, isTrue); }); }\n`,
+    } });
+    expect(readV28A1Readings(dir, trackedFiles(dir)).runners.filter(({ kind }) => kind === 'flutter')).toEqual([]);
+  });
+
+  it('declines nested test groups when the parsing work budget is exhausted', () => {
+    const source = V28_RC5_ITEM_A_FIXTURES.find(({ name }) => name === 'v28rc5a-flutter-one-package-real-test');
+    if (!source) throw new Error('missing Flutter fixture');
+    const nested = "group('g', () {".repeat(700) + "test('x', () { expect(value, isTrue); });" + '});'.repeat(700);
+    const dir = makeRepo({ name: 'synthetic-deep-groups', files: {
+      ...source.files,
+      'test/add_test.dart': `void main() { ${nested} }\n`,
+    } });
+    expect(readV28A1Readings(dir, trackedFiles(dir)).runners.filter(({ kind }) => kind === 'flutter')).toEqual([]);
+  });
+
+  it('bounds repeated skipped-group and assertion scans across the whole file', () => {
+    const source = V28_RC5_ITEM_A_FIXTURES.find(({ name }) => name === 'v28rc5a-flutter-one-package-real-test');
+    if (!source) throw new Error('missing Flutter fixture');
+    const runnerCount = (groups: number, tests: number) => {
+      const body = "group('g', () {}, skip: true);\n".repeat(groups) +
+        "test('stub', () { expect(true, isTrue); });\n".repeat(tests) +
+        "test('real', () { expect(value, isTrue); });\n";
+      const dir = makeRepo({ name: 'synthetic-wide-groups', files: {
+        ...source.files, 'test/add_test.dart': `void main() {\n${body}}\n`,
+      } });
+      return readV28A1Readings(dir, trackedFiles(dir)).runners.filter(({ kind }) => kind === 'flutter').length;
+    };
+    expect(runnerCount(1, 1)).toBe(1);
+    expect(runnerCount(1000, 2500)).toBe(0);
+  });
+
+  it.each([
+    "group.skip('disabled', () { test('x', () { expect(value, isTrue); }); });",
+    "t.group('disabled', () { test('x', () { expect(value, isTrue); }); }, skip: true);",
+    "@t.Skip('disabled')\nvoid helper() {}\ntest('x', () { expect(value, isTrue); });",
+  ])('does not credit a test under unsupported or skipped group syntax: %s', (body) => {
+    const source = V28_RC5_ITEM_A_FIXTURES.find(({ name }) => name === 'v28rc5a-flutter-one-package-real-test');
+    if (!source) throw new Error('missing Flutter fixture');
+    const dir = makeRepo({ name: 'synthetic-qualified-skip', files: {
+      ...source.files, 'test/add_test.dart': `void main() {\n${body}\n}\n`,
+    } });
+    expect(readV28A1Readings(dir, trackedFiles(dir)).runners.filter(({ kind }) => kind === 'flutter')).toEqual([]);
+  });
+
+  it('declines excessively nested interpolation rather than exhausting the call stack', () => {
+    const source = V28_RC5_ITEM_A_FIXTURES.find(({ name }) => name === 'v28rc5a-flutter-one-package-real-test');
+    if (!source) throw new Error('missing Flutter fixture');
+    let nested = "'x'";
+    for (let index = 0; index < 100; index += 1) nested = "'${" + nested + "}'";
+    const dir = makeRepo({ name: 'synthetic-deep-interpolation', files: {
+      ...source.files,
+      'test/add_test.dart': `void main() { test('x', () { final a = ${nested}; expect(a, isTrue); }); }\n`,
+    } });
+    expect(readV28A1Readings(dir, trackedFiles(dir)).runners.filter(({ kind }) => kind === 'flutter')).toEqual([]);
+  });
+});
+
 describe('item B: a support conftest.py leaves both sides of the non-hollow test share', () => {
   const share = (name: string, rubricVersion: string) => {
     const metric = metricOf(name, rubricVersion, 'non_hollow_test_share');
@@ -272,21 +352,21 @@ describe('item C: connected workflows are reported, with no B3 score or metric c
     ]);
     const labels = b3(name, WITAN_RUBRIC_VERSION_V28).evidence.map(({ label }) => label);
     expect(labels.some((label) => /^workflow_run reference to \.github\/workflows\/build\.yml: completion trigger only/.test(label))).toBe(true);
-    expect(labels.some((label) => /^Release gate: every publishing job requires upstream success on the workflow_run path/.test(label))).toBe(true);
+    expect(labels.some((label) => /^Release gate: each recognized publishing job requires upstream success on the workflow_run path/.test(label))).toBe(true);
   });
 
   for (const name of ['v28rc5c-completed-without-success-guard', 'v28rc5c-failed-or-cancelled-upstream']) {
     it(`${name}: completion is not success; no upstream-success requirement is reported`, () => {
       const [gate] = connected(name).gates;
       expect(gate).toMatchObject({ automaticSuccessRequired: false, otherTriggers: [] });
-      expect(b3(name, WITAN_RUBRIC_VERSION_V28).evidence.some(({ label }) => /^Release gate: upstream success is not required by a recognized condition/.test(label))).toBe(true);
+      expect(b3(name, WITAN_RUBRIC_VERSION_V28).evidence.some(({ label }) => /^Release gate: upstream success is not established by a recognized condition/.test(label))).toBe(true);
     });
   }
 
   it('a manual bypass: the overall release gate is not established', () => {
     const name = 'v28rc5c-manual-bypass';
     expect(connected(name).gates).toEqual([expect.objectContaining({ automaticSuccessRequired: false, otherTriggers: ['workflow_dispatch'] })]);
-    expect(b3(name, WITAN_RUBRIC_VERSION_V28).evidence.some(({ label }) => /^Release gate not established: workflow_dispatch can reach publication/.test(label))).toBe(true);
+    expect(b3(name, WITAN_RUBRIC_VERSION_V28).evidence.some(({ label }) => /^Release gate not established: workflow_dispatch also triggers this workflow/.test(label))).toBe(true);
   });
 
   it('a guarded automatic route plus a manual one: the automatic condition does not gate the manual path', () => {
@@ -294,7 +374,7 @@ describe('item C: connected workflows are reported, with no B3 score or metric c
     expect(connected(name).gates).toEqual([expect.objectContaining({ automaticSuccessRequired: true, otherTriggers: ['workflow_dispatch'] })]);
     expect(
       b3(name, WITAN_RUBRIC_VERSION_V28).evidence.some(({ label }) =>
-        /^Release gate not established: the workflow_run path requires upstream success, but workflow_dispatch can reach publication/.test(label),
+        /^Release gate not established: the workflow_run path requires upstream success; workflow_dispatch also triggers this workflow/.test(label),
       ),
     ).toBe(true);
   });
@@ -329,10 +409,95 @@ describe('item C: connected workflows are reported, with no B3 score or metric c
     ).toBe(true);
   });
 
+  it('discloses truncation even when the workflows read contain no references', () => {
+    const files: Record<string, string> = {
+      'package.json': '{"name":"synthetic","scripts":{"test":"node --test"}}\n',
+      'src/index.js': 'export const one = 1;\n',
+    };
+    for (let index = 0; index < 65; index += 1) {
+      files[`.github/workflows/w${String(index).padStart(2, '0')}.yml`] =
+        `name: workflow-${index}\non: [pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n`;
+    }
+    const name = 'synthetic-truncated-workflows';
+    const dir = makeRepo({ name, files });
+    dirs.set(name, dir);
+    expect(readV28ConnectedWorkflows(dir, trackedFiles(dir)).notInventoried).toBe(1);
+    expect(b3(name, WITAN_RUBRIC_VERSION_V28).evidence.some(({ label }) =>
+      /Connected-workflow reading truncated:.*1 workflow past the limit not read/.test(label),
+    )).toBe(true);
+  });
+
+  it('checks each job that calls the same reusable publisher', () => {
+    const dir = makeRepo({ name: 'synthetic-shared-publisher', files: {
+      '.github/workflows/build.yml': 'name: build\non: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n',
+      '.github/workflows/reusable.yml': 'name: publish\non: workflow_call\njobs:\n  publish:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm publish\n',
+      '.github/workflows/release.yml': `name: release\non:\n  workflow_run:\n    workflows: [build]\n    types: [completed]\njobs:\n  guarded:\n    if: \${{ github.event.workflow_run.conclusion == 'success' }}\n    uses: ./.github/workflows/reusable.yml\n  bypass:\n    uses: ./.github/workflows/reusable.yml\n`,
+    } });
+    expect(readV28ConnectedWorkflows(dir, trackedFiles(dir)).gates).toEqual([
+      expect.objectContaining({ job: 'bypass', automaticSuccessRequired: false }),
+    ]);
+  });
+
+  it('does not claim a complete release guard after reusable-workflow traversal is truncated', () => {
+    const calls = Array.from({ length: 140 }, (_, index) =>
+      `  caller${index}:\n    if: \${{ github.event.workflow_run.conclusion == 'success' }}\n    uses: ./.github/workflows/reusable.yml\n`,
+    ).join('');
+    const dir = makeRepo({ name: 'synthetic-many-calls', files: {
+      '.github/workflows/build.yml': 'name: build\non: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n',
+      '.github/workflows/reusable.yml': 'name: publish\non: workflow_call\njobs:\n  publish:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm publish\n',
+      '.github/workflows/release.yml': `name: release\non:\n  workflow_run:\n    workflows: [build]\n    types: [completed]\njobs:\n${calls}`,
+    } });
+    expect(readV28ConnectedWorkflows(dir, trackedFiles(dir)).gates).toEqual([
+      expect.objectContaining({ automaticSuccessRequired: false, analysisComplete: false }),
+    ]);
+  });
+
+  it('does not resolve a local call to an unreadable workflow', () => {
+    const dir = makeRepo({ name: 'synthetic-unread-reusable', files: {
+      '.github/workflows/ci.yml': 'name: ci\non: [pull_request]\njobs:\n  tests:\n    uses: ./.github/workflows/reusable.yml\n',
+      '.github/workflows/reusable.yml': 'version https://git-lfs.github.com/spec/v1\noid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393\nsize 1234\n',
+    } });
+    expect(readV28ConnectedWorkflows(dir, trackedFiles(dir)).relationships).toEqual([
+      expect.objectContaining({ kind: 'workflow_call', status: 'not_resolved', reason: 'unread' }),
+    ]);
+  });
+
+  it('treats a workflow withheld from inventory as unread, not absent or uniquely resolved', () => {
+    const dir = makeRepo({ name: 'synthetic-withheld-workflow', files: {
+      '.github/workflows/build.yml': 'name: build\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n',
+      '.github/workflows/release.yml': 'name: release\non:\n  workflow_run:\n    workflows: [build]\n    types: [completed]\njobs:\n  call:\n    uses: ./.github/workflows/withheld.yml\n',
+    } });
+    const result = trackContentReads(dir, () => {
+      registerWithheldRepoPath('.github/workflows/withheld.yml', 'too_large');
+      return readV28ConnectedWorkflows(dir, trackedFiles(dir));
+    }).value;
+    expect(result.relationships).toEqual([
+      expect.objectContaining({ kind: 'workflow_run', status: 'not_resolved', reason: 'unread' }),
+      expect.objectContaining({ kind: 'workflow_call', status: 'not_resolved', reason: 'unread' }),
+    ]);
+    expect(result.unread).toContain('.github/workflows/withheld.yml');
+  });
+
   it('a cycle is disclosed as not resolved', () => {
     const { relationships } = connected('v28rc5c-workflow-run-cycle');
     expect(relationships).toHaveLength(2);
     for (const relationship of relationships) expect(relationship).toMatchObject({ status: 'not_resolved', reason: 'cycle' });
+  });
+
+  it('keeps an edge between two separate cycles resolved', () => {
+    const workflow = (name: string, upstream: string) =>
+      `name: ${name}\non:\n  workflow_run:\n    workflows: [${upstream}]\n    types: [completed]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n`;
+    const dir = makeRepo({ name: 'synthetic-two-cycles', files: {
+      '.github/workflows/a.yml': workflow('a', 'b'),
+      '.github/workflows/b.yml': workflow('b', 'a, c'),
+      '.github/workflows/c.yml': workflow('c', 'd'),
+      '.github/workflows/d.yml': workflow('d', 'c'),
+    } });
+    const relationships = readV28ConnectedWorkflows(dir, trackedFiles(dir)).relationships;
+    expect(relationships.find(({ from, reference }) => from === '.github/workflows/b.yml' && reference === 'c')).toMatchObject({
+      status: 'resolved', to: '.github/workflows/c.yml',
+    });
+    expect(relationships.filter(({ reason }) => reason === 'cycle')).toHaveLength(4);
   });
 
   it('an unreadable upstream leaves the reference not resolved; B3 keeps v27\'s abstention', () => {
