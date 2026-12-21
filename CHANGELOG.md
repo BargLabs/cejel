@@ -18,6 +18,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Prospective rubric v28 only: A5 evidence-gated claim reconciliation.** Headings, status
+  columns, and status marks now find candidate passages only. A5 reconciliation credit requires a
+  first-party claim and a complete outcome tied to a tracked non-doc, non-CI repository file via a
+  named test, a recorded JSON result with configuration and local-ancestor revision, or an anchored
+  implementation guard for a boundary outcome. Each claim source's validated entries count as one
+  record, deduplicated across copies and translated mirrors by language-neutral entry identity.
+  Every other rubric (v17–v27) and the v17 public default are byte-identical to `main` and to
+  `v0.7.0`. No holdout or calibration ran; see `leaderboard/RUBRIC_CHANGELOG.md`, 2026-12-20.
 - **Prospective rubric v28 only: A3 findings scope.** The informational finding for an
   uncovered runtime Dockerfile remains visible without capping A3. The health-route finding
   requires a production entrypoint named by a supported run configuration. Compose service-level
