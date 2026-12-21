@@ -2463,7 +2463,8 @@ function collectA1TestIntegrityEvidence(
   const allTestFiles =
     pytestSettings !== undefined
       ? v17TestFiles.filter(
-          (file) => !PYTEST_CONFTEST_PATTERN.test(file) || pytestSettings.forFile(file).pythonFiles !== undefined,
+          (file) => !PYTEST_CONFTEST_PATTERN.test(file) || pytestSettings.forFile(file).pythonFiles !== undefined ||
+            (useV28OwnReadings && pytestSettings.forFile(file).directlyTargeted === true),
         )
       : v17TestFiles;
   // v27 (#518): a conftest.py hook that skips or deselects every collected test disables the
@@ -3531,6 +3532,10 @@ function v28DartAssertingTestLine(contents: string): number | undefined {
   // such as uncalled local functions `void neverCalled() { expect(...); }` and nested arrow
   // functions `() => expect(...)`).
   const directExpectSubjects = (start: number, end: number): string[] | undefined => {
+    // Unsupported control flow may bypass an assertion even when it is at brace depth zero.
+    budget.remaining -= end - start;
+    if (budget.remaining < 0) return undefined;
+    if (/\b(?:if|for|while|do|switch|try|catch|return|throw|break|continue)\b|[?]|&&|\|\|/.test(code.slice(start, end))) return [];
     const subjects: string[] = [];
     let braceDepth = 0;
     let inArrowExpr = false;
@@ -3611,6 +3616,10 @@ function v28DartAssertingTestLine(contents: string): number | undefined {
       }
       if (open >= blockEnd || code[open] !== '(') continue;
       if (!precededByStatement(cursor, blockStart)) continue;
+      // A preceding exit can prevent this registration. Decline if its reachability is uncertain.
+      budget.remaining -= cursor - blockStart;
+      if (budget.remaining < 0) return undefined;
+      if (/\b(?:return|throw|break|continue)\b/.test(code.slice(blockStart, cursor))) continue;
       const read = callArgsAt(open);
       if (read === undefined || read.close >= blockEnd) return undefined;
       // Charge a flat scan cost per call so thousands of stubs/groups still hit the file budget.
@@ -17892,7 +17901,8 @@ function readWithheldA1Rules(
  */
 function readRunWideRule(file: string, contents: string, options: RunWideSkipOptions): string | undefined {
   const settings = options.pytestSettings.forFile(file);
-  if (settings.pythonFiles === undefined && PYTEST_CONFTEST_PATTERN.test(file)) return 'conftest';
+  if (settings.pythonFiles === undefined && PYTEST_CONFTEST_PATTERN.test(file) &&
+      !(options.omitEstablishedSupportConftest === true && settings.directlyTargeted === true)) return 'conftest';
   const hook = options.disabledByRunWideSkip(file);
   if (hook !== undefined) return `run-wide skip: hook in ${hook.path}`;
   if (settings.disablesSkipping === undefined && hasUnconditionalPytestModuleSkip(file, contents)) {
