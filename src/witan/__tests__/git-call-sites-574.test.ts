@@ -113,6 +113,12 @@ const RECORD: Readonly<Record<string, GitCallSite>> = {
     onFailure: 'Runs only after a blob read failed. Any failure reads as "not a gitlink", so the blob read\'s failure is declared.',
     class: 'stated',
   },
+  'src/witan/repo-signals.ts#isV28A5AncestorRevision#1': {
+    command: 'git merge-base --is-ancestor <revision> HEAD',
+    onFailure:
+      'v28 A5 recorded-result check only. Exit 1 is git\'s answer "not an ancestor", exit 128 is an unknown revision in this clone, and expected absence means no git or no repository; each earns zero. Other failure (timeout, buffer limit, spawn error): scan limitation "v28 A5 result-revision ancestry check" and credit withheld.',
+    class: 'stated',
+  },
   'src/witan/repo-signals.ts#readRecentCommits#1': {
     command: 'git log --max-count=12 --format=%H%x00%s',
     onFailure: 'Expected absence: no commits. Other failure: the scan stops with "recent history scan" named.',
@@ -286,8 +292,8 @@ describe('#574 item 3: every execGit call site is classified', () => {
     expect(sourceFiles().flatMap((file) => scanFile(file).unrecognised)).toEqual([]);
   });
 
-  it('the scan path has 18 calls in repo-signals.ts, 1 in history-depth.ts and 1 in public-scan.ts', () => {
-    expect(callSitesIn('src/witan/repo-signals.ts')).toHaveLength(18);
+  it('the scan path has 19 calls in repo-signals.ts, 1 in history-depth.ts and 1 in public-scan.ts', () => {
+    expect(callSitesIn('src/witan/repo-signals.ts')).toHaveLength(19);
     expect(callSitesIn('src/witan/history-depth.ts')).toHaveLength(1);
     expect(callSitesIn('src/witan/public-scan.ts')).toHaveLength(1);
   });

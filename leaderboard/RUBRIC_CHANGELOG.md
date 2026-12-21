@@ -144,6 +144,118 @@ listed scores. Other measured v28-over-v27 rises belong to previously recorded v
 including runner recognition and coverage evidence, rather than this denominator correction.
 This is synthetic regression evidence, not a population, precision or recall claim.
 
+**Post-review tightening (`6fa179e11`):** tightened Dart registration and assertion reachability
+(requiring direct `main()` / unskipped `group()` statement-level registration and depth-0 `expect(`
+calls) and preserved v27 treatment whenever a pytest run directly targets `conftest.py` by file
+path. These tightenings only narrow credit and were verified by synthetic regression tests.
+
+## 2026-12-20 (v28 A5 claim-status tightening) — under v28, claim-reconciliation credit requires a first-party claim and complete outcome tied to repository-local evidence (named test, recorded result, or implementation guard) with one credit per distinct record; v17-v27 byte-identical to main and to v0.7.0; 0 v28 rises against main; no fingerprint moved; no published score moved
+
+**Status.** Prospective, v28 only. No holdout or calibration ran, and this entry makes no precision
+or recall claim. The public default stays v17.
+
+**What changed** (gated on `usesV28OwnReadings`; the v28 declaration in
+`src/witan/rubric-version.ts` replaces the 21 Nov A5 sentence with a dated 20 Dec 2026 sentence):
+- **Item A (candidates).** Headings, status columns, and status marks find candidate passages only
+  and earn no credit on their own.
+- **Item B (first-party claim and complete outcome).** Table rows qualify only in a
+  `Claim | Outcome | Evidence` table or in the single column whose header normalises to a root
+  manifest name, declared bin/script alias, or corroborated root README level-1 heading, with a
+  complete outcome cell. Prose passages qualify only where one sentence holds subject, outcome
+  phrase, and locator in order.
+- **Item C (evidence connections).** A locator must resolve to a tracked non-doc, non-image,
+  non-notice, non-changelog, non-CI file and connect through one of three kinds: a named test
+  (pytest node id, `#L<n>` test definition, or `#<name>` test function whose name holds every word
+  of a subject of at most four words), a recorded JSON result entry (measurement or pass/fail,
+  configuration field, and revision that is HEAD or an ancestor via local `git merge-base`), or an
+  anchored implementation guard (enforcing statement for a boundary outcome whose string literal
+  holds every word of the subject).
+- **Item D (records, copies, and translations).** Each claim source's validated entries form one
+  record; language-tagged mirrors linking to another claim source in their first ten non-empty lines
+  are read after non-mirrors, and later records count only when they add a new language-neutral
+  entry identity. `reconciliation_artifact_depth` counts independent records beside Cejel-format
+  artifacts (capped at 3).
+- **Item E (evidence and finding).** Each counted record is cited once at its first validated entry
+  naming the subject and connection; at least one counted record withdraws the claim-reconciliation
+  finding.
+
+**How.** `scripts/measure-v28-whole.mts`, unchanged, on its fixture set plus this change's fixtures
+(`src/witan/__tests__/fixtures/v28-a5-claim-status-fixtures.ts`): 1,398 synthetic repositories and
+32 behaviour-corpus fixtures across all 12 selectable rubrics, 0 errors:
+- **Measured:** this branch at `984eea4ac` (the subsequent commit `c03c5561c` adds only an
+  unexpected-git-failure scan limitation in `isV28A5AncestorRevision` and a local helper rename,
+  leaving all fixture outputs unchanged).
+- **Main:** `origin/main` (`8a318f99c`) scoring code, run at this branch's red-tests commit
+  `46a3c49c2`.
+- **v0.7.0 (item H):** `scripts/compare-v17-v27-against-v070.mts` comparing serialized reports
+  from a built `v0.7.0` (`309dae8fb`) worktree against this branch on all 1,397 comparable synthetic
+  fixtures and all 32 behaviour-corpus fixtures across v17 to v27.
+  `review4-a4-working-directory-through-tracked-symlink` is excluded from cross-checkout comparison
+  because its host symlink target differs per build.
+
+**v17 to v27.**
+- **Against main:** 15,367 of 15,367 synthetic reports and 352 of 352 corpus reports are
+  byte-identical.
+- **Against v0.7.0 (item H):** 15,367 of 15,367 synthetic reports and 352 of 352 corpus reports are
+  byte-identical. No report fields were normalised (only the temporary scan directory path was
+  written as `<scan>`).
+
+**v28 on this branch against v28 on main.**
+
+| Set | Identical | Evidence or findings only | Lower | Higher |
+| --- | --- | --- | --- | --- |
+| Synthetic (1,397 compared) | 1,365 | 9 | 23 | 0 |
+| Behaviour corpus (32) | 32 | 0 | 0 | 0 |
+
+Every fixture whose v28 report moved against `origin/main` (32 total; 23 lower, 9 evidence or
+findings only, 0 higher):
+
+| Fixture | A5 on main | A5 on this branch | Overall | Depth | Item |
+| --- | --- | --- | --- | --- | --- |
+| `v28a5-known-limitations-section` | 1.6 | 1.4 | 0.4 -> 0.4 | 1 -> 0 | A/B/C (lower) |
+| `v28a5-feature-status-table` | 1.6 | 1.4 | 0.4 -> 0.4 | 1 -> 0 | A/B/C (lower) |
+| `v28a5-status-marks-table` | 1.6 | 1.4 | 0.4 -> 0.4 | 1 -> 0 | A/B/C (lower) |
+| `v28a5-known-issues-in-top-level-doc` | 1.6 | 1.4 | 0.4 -> 0.4 | 1 -> 0 | A/B/C (lower) |
+| `v28a5fp-comparison-table-ticks` | 1.6 | 1.4 | 0.4 -> 0.3 | 1 -> 0 | A/B/C (lower) |
+| `v28a5fp-reference-tables` | 1.6 | 1.4 | 0.4 -> 0.4 | 1 -> 0 | A/B/C (lower) |
+| `v28a5fp-catalogue-status-descriptions` | 1.6 | 1.4 | 0.4 -> 0.4 | 1 -> 0 | A/B/C (lower) |
+| `v28a5fp-catalogue-status-badges` | 1.6 | 1.4 | 0.4 -> 0.4 | 1 -> 0 | A/B/C (lower) |
+| `v28a5fp-status-section-production` | 1.6 | 1.4 | 0.4 -> 0.4 | 1 -> 0 | A/B/C (lower) |
+| `v28a5zero-outcome-without-locator` | 1.6 | 1.4 | 0.9 -> 0.8 | 1 -> 0 | B/C (lower) |
+| `v28a5zero-locator-to-docs` | 1.6 | 1.4 | 0.9 -> 0.8 | 1 -> 0 | C (lower) |
+| `v28a5zero-locator-to-ci-workflow` | 1.6 | 1.4 | 1.5 -> 1.5 | 1 -> 0 | C (lower) |
+| `v28a5zero-bare-test-file-link` | 1.6 | 1.4 | 0.9 -> 0.8 | 1 -> 0 | C1 (lower) |
+| `v28a5zero-line-anchor-not-a-test` | 1.6 | 1.4 | 0.9 -> 0.8 | 1 -> 0 | C1 (lower) |
+| `v28a5zero-named-test-lacks-subject-word` | 1.6 | 1.4 | 0.9 -> 0.8 | 1 -> 0 | C1 (lower) |
+| `v28a5zero-guard-anchor-without-enforcing-statement` | 1.9 | 1.7 | 0.5 -> 0.5 | 1 -> 0 | C3 (lower) |
+| `v28a5zero-result-without-revision` | 1.6 | 1.4 | 0.4 -> 0.4 | 1 -> 0 | C2 (lower) |
+| `v28a5zero-result-revision-outside-history` | 1.6 | 1.4 | 0.4 -> 0.4 | 1 -> 0 | C2 (lower) |
+| `v28a5zero-measured-number-differs` | 1.6 | 1.4 | 0.4 -> 0.4 | 1 -> 0 | C2 (lower) |
+| `v28a5zero-column-named-by-uncorroborated-heading` | 1.6 | 1.4 | 0.7 -> 0.6 | 1 -> 0 | B (lower) |
+| `v28a5zero-cell-tick-see-notes` | 1.6 | 1.4 | 0.9 -> 0.8 | 1 -> 0 | B (lower) |
+| `v28a5copy-readme-with-eight-mirrors` | 2.2 | 1.8 | 1.0 -> 0.9 | 9 -> 1 | D (lower) |
+| `v28a5copy-mirror-omits-a-row` | 1.8 | 1.6 | 0.9 -> 0.9 | 2 -> 1 | D (lower) |
+| `v28a5-genuine-claim-outcome-evidence-table` | 1.6 | 1.6 | 0.9 -> 0.9 | 1 -> 1 | E (evidence only) |
+| `v28a5-genuine-project-column` | 1.6 | 1.6 | 0.7 -> 0.7 | 1 -> 1 | E (evidence only) |
+| `v28a5-genuine-limitation-guard` | 1.9 | 1.9 | 0.5 -> 0.5 | 1 -> 1 | E (evidence only) |
+| `v28a5-genuine-recorded-result` | 1.6 | 1.6 | 0.4 -> 0.4 | 1 -> 1 | E (evidence only) |
+| `v28a5-genuine-heading-corroborated-by-origin` | 1.6 | 1.6 | 0.7 -> 0.7 | 1 -> 1 | E (evidence only) |
+| `v28a5copy-mirror-adds-a-test` | 1.8 | 1.8 | 0.9 -> 0.9 | 2 -> 2 | D/E (evidence only) |
+| `v28a5copy-two-independent-sources` | 1.8 | 1.8 | 0.9 -> 0.9 | 2 -> 2 | D/E (evidence only) |
+| `v28a5copy-four-independent-records` | 2.4 | 2.4 | 1.1 -> 1.1 | 4 -> 4 | D/E (evidence only) |
+| `v28a5copy-three-independent-records` | 2.4 | 2.4 | 1.1 -> 1.1 | 4 -> 3 | D/E (metric cap, evidence) |
+
+**v28 against v27 on this branch.**
+
+| Set | Identical | Evidence or findings only | Lower | Higher |
+| --- | --- | --- | --- | --- |
+| Synthetic (1,398) | 1,309 | 53 | 10 | 26 |
+| Behaviour corpus (32) | 31 | 1 | 0 | 0 |
+
+"Evidence or findings only" combines `evidence-only` (18) and `surface-moved` (35). Every v28 rise
+over v27 is explained by a declared reading (0 unexplained); 11 of the 26 higher synthetic fixtures
+are this change's genuine and copy A5 fixtures. No behaviour fingerprint moved
+(`rubric-behaviour-fingerprint.test.ts` 45/45).
 
 ## 2026-12-19 — review corrections to prospective v28 A3 findings scope
 

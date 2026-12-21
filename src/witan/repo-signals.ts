@@ -2353,6 +2353,7 @@ function collectRepoSignals(
       inventoryAbsenceContext,
       useV26SettlingEvidence,
       useV28OwnReadings,
+      scanLimitations,
     ),
   );
   const b1Signal = buildNotApplicableSignal(
@@ -7442,6 +7443,7 @@ function collectA5ClaimRealityEvidence(
   inventoryAbsenceContext: InventoryAbsenceContext = LEGACY_INVENTORY_ABSENCE_CONTEXT,
   useV26SettlingEvidence = false,
   useV28OwnReadings = false,
+  scanLimitations: Set<string> = new Set(),
 ): WitanCriterionSignalPayload | null {
   // A5's three metrics are file-count proxies over repoFiles, and a file Cejel withheld from that
   // list under its own content ceiling never reaches any of the filters below: the count simply
@@ -7599,7 +7601,7 @@ function collectA5ClaimRealityEvidence(
   // every other rubric, which therefore reads A5 exactly as before.
   const claimStatuses = useV28OwnReadings
     ? withContentReadSignal('A5', 'reconciliation_artifact_depth', () =>
-        readV28A5ClaimStatus(repoPath, repoFiles),
+        readV28A5ClaimStatus(repoPath, repoFiles, scanLimitations),
       )
     : [];
   for (const status of claimStatuses) {
@@ -26027,14 +26029,43 @@ function isAuthenticatedClaimRealityArtifact(repoPath: string, file: string): bo
 //     with a value in some row, or one of whose body cells is a status mark.
 // Headings and tables inside a fenced code block are not read. A file that is not a claim source
 // never reconciles. Read under v28 alone (usesV28OwnReadings).
+//
+// goal_cejel_v28_a5_claim_status_tightening_2026-12-09 (operator rulings of 9 Dec) narrows that
+// reading. Reconciliation credit is a claim tied to evidence, not a passage that states a verdict:
+//   - Candidates (item A). The recognisers above find candidates and nothing more. A claim source
+//     the first reading would not credit (readV28A5StatusBlock) has none, so no claim source earns
+//     credit that main's v28 did not give, and no v28 score can rise. In a claim source that has
+//     one, every table body row and every prose sentence or list item under a status or
+//     negative-space heading is a candidate.
+//   - A first-party claim with a complete outcome (item B). A table row qualifies in a
+//     `Claim | Outcome | Evidence` table, or in the one column whose header normalises to one of
+//     the project's names (readV28A5ProjectNames); its outcome cell must be one outcome phrase,
+//     optionally led by one status mark and followed only by a condition (v28A5CompleteOutcome).
+//     A prose sentence must hold, in order, a subject, an outcome phrase and an evidence locator.
+//   - Evidence (item C). The locator resolves to a tracked file that is not documentation, an
+//     image, a claim source, a licence or notice, a changelog or a CI definition
+//     (isV28A5NeverEvidence), and connects through exactly one of three kinds: a named test whose
+//     name or description holds every word of the subject (v28A5NamedTest), a recorded result entry
+//     with a measurement or a pass/fail field, a configuration and a revision that is an ancestor
+//     of HEAD (v28A5RecordedResult), or an anchored implementation guard whose enforcing
+//     statement's string literal holds every word of the subject (v28A5ImplementationGuard).
+//     Anything Cejel cannot establish from the passage and the tree earns zero.
+//   - Records (item D). A validated entry's identity is its explicit id where it carries one, else
+//     its evidence target. A claim source's validated entries are one record; translated mirrors
+//     (isV28A5Mirror) are read after the claim sources they mirror, and a record counts only where
+//     it carries an entry identity no counted record carries.
+//   - Each counted record is cited once, at its first validated entry (item E).
 
-export type V28A5ClaimStatusKind = 'section' | 'table';
+export type V28A5ClaimStatusKind = 'test' | 'result' | 'guard';
 
+/** One counted record: a claim source's validated entries, cited at the first. */
 export interface V28A5ClaimStatus {
   readonly path: string;
   readonly line: number;
   readonly kind: V28A5ClaimStatusKind;
   readonly label: string;
+  /** The language-neutral identities of the record's validated entries, in order. */
+  readonly entries: readonly string[];
 }
 
 // Tested against a heading's text, its `#` marks and any closing `#` run already removed
@@ -26077,8 +26108,11 @@ function isV28A5TableDelimiter(line: string): boolean {
   return cells.length > 0 && cells.every((cell) => V28_A5_TABLE_DELIMITER_CELL_PATTERN.test(cell));
 }
 
-/** The first section or table in one claim source's text that states status, or undefined. */
-function readV28A5StatusBlock(contents: string): { line: number; kind: V28A5ClaimStatusKind; heading?: string } | undefined {
+/**
+ * The first section or table in one claim source's text that states status, or undefined: the
+ * first A5 reading's test, kept as the candidate gate of the narrowed one.
+ */
+function readV28A5StatusBlock(contents: string): { line: number; kind: 'section' | 'table'; heading?: string } | undefined {
   const lines = contents.split(/\r?\n/);
   let inFence = false;
   let openHeading: { line: number; text: string } | undefined;
@@ -26120,27 +26154,1033 @@ function readV28A5StatusBlock(contents: string): { line: number; kind: V28A5Clai
   return undefined;
 }
 
+// The outcome vocabulary (item B): the first reading's status words and these phrases. A phrase's
+// class decides which connection (item C) can support it: a named test for a check that exists or
+// something supported or limited; a recorded result for something passed, verified or measured;
+// an implementation guard for a boundary. "no" and "planned" are outcomes no connection supports.
+type V28A5OutcomeClass = 'support' | 'result' | 'boundary' | 'none';
+
+interface V28A5OutcomePhrase {
+  readonly phrase: string;
+  readonly words: readonly string[];
+  readonly outcome: V28A5OutcomeClass;
+}
+
+const V28_A5_OUTCOME_PHRASES: readonly V28A5OutcomePhrase[] = (
+  [
+    ['not supported', 'boundary'],
+    ['unsupported', 'boundary'],
+    ['does not', 'boundary'],
+    ['cannot', 'boundary'],
+    ['limited to', 'boundary'],
+    ['requires', 'boundary'],
+    ['only', 'boundary'],
+    ['supported', 'support'],
+    ['implemented', 'support'],
+    ['available', 'support'],
+    ['works', 'support'],
+    ['working', 'support'],
+    ['done', 'support'],
+    ['yes', 'support'],
+    ['tested', 'support'],
+    ['checked', 'support'],
+    ['partial', 'support'],
+    ['partially', 'support'],
+    ['limited', 'support'],
+    ['passed', 'result'],
+    ['passes', 'result'],
+    ['passing', 'result'],
+    ['pass', 'result'],
+    ['verified', 'result'],
+    ['measured', 'result'],
+    ['no', 'none'],
+    ['planned', 'none'],
+  ] as const
+)
+  .map(([phrase, outcome]) => ({ phrase, words: phrase.split(' '), outcome }))
+  // Longest first, so "not supported" is read before "supported" and "limited to" before "limited".
+  .sort((left, right) => right.words.length - left.words.length || right.phrase.length - left.phrase.length);
+
+const V28_A5_CONDITION_WORDS = new Set(['on', 'with', 'under', 'when', 'for', 'via', 'since', 'from']);
+const V28_A5_CLAIM_HEADERS = new Set([
+  'claim', 'claims', 'feature', 'capability', 'behaviour', 'behavior', 'platform', 'limit', 'limitation',
+]);
+const V28_A5_OUTCOME_HEADERS = new Set(['outcome', 'result', 'verdict']);
+const V28_A5_EVIDENCE_HEADERS = new Set(['evidence', 'proof', 'test', 'tests', 'verified by', 'source']);
+const V28_A5_ID_HEADERS = new Set(['id', 'claim id']);
+// Words read off either end of a prose subject: "The parser is" is the subject "parser".
+const V28_A5_SUBJECT_LEADING_WORDS = new Set(['the', 'a', 'an']);
+const V28_A5_SUBJECT_TRAILING_WORDS = new Set([
+  'is', 'are', 'was', 'were', 'be', 'been', 'being', 'has', 'have', 'had', 'currently', 'now', 'also', 'still', 'fully',
+]);
+const V28_A5_LIST_MARKER_PATTERN = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/;
+const V28_A5_EXPLICIT_ID_PATTERN = /\{#([A-Za-z][\w.:-]{0,63})\}/;
+const V28_A5_LANGUAGE_TAG_PATTERN = /^[A-Za-z]{2,3}(?:-[A-Za-z]{2})?$/;
+const V28_A5_URL_SCHEME_PATTERN = /^[A-Za-z][A-Za-z0-9+.-]*:(?!:)/;
+const V28_A5_LINE_ANCHOR_PATTERN = /^L(\d{1,7})$/;
+const V28_A5_LINE_RANGE_ANCHOR_PATTERN = /^L(\d{1,7})(?:-L(\d{1,7}))?$/;
+const V28_A5_IDENTIFIER_PATTERN = /^[A-Za-z_]\w{0,199}$/;
+const V28_A5_REVISION_PATTERN = /^[0-9a-f]{7,40}$/i;
+const V28_A5_NUMBER_PATTERN = /\d+(?:\.\d+)?/;
+// The longest anchored range an implementation guard is read over.
+const V28_A5_MAX_GUARD_LINES = 50;
+// Test definitions (item C1), each read on one line.
+const V28_A5_PYTHON_TEST_DEFINITION = /^[ \t]*(?:async[ \t]+)?def[ \t]+(test_\w*)[ \t]*\(/;
+const V28_A5_GO_TEST_DEFINITION = /^func[ \t]+(Test\w*)[ \t]*\(/;
+const V28_A5_JS_TEST_DEFINITION = /^[ \t]*(?:it|test|describe)[ \t]*\([ \t]*(?:'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`\\\n]*)`)/;
+const V28_A5_RUST_TEST_ATTRIBUTE = /^[ \t]*#\[test\]/;
+const V28_A5_RUST_FUNCTION = /^[ \t]*(?:pub(?:\([^)\n]*\))?[ \t]+)?(?:async[ \t]+)?fn[ \t]+(\w+)/;
+const V28_A5_JVM_TEST_ANNOTATION = /^[ \t]*@Test\b/;
+const V28_A5_ATTRIBUTE_LINE = /^[ \t]*(?:#\[|@)/;
+// An enforcing statement (item C3); the string literals it holds are read by v28A5StringLiterals.
+const V28_A5_ENFORCING_PATTERN =
+  /\bthrow\b|\braise\b|\bpanic!|\breturn[ \t]+Err\b|\berrors\.New\b|\bfmt\.Errorf\b|\bprocess\.exit[ \t]*\([ \t]*(?:-[ \t]*)?[1-9]|\bassert\b/g;
+// Recorded-result fields (item C2).
+const V28_A5_CONFIG_KEYS = new Set(['config', 'configuration', 'platform', 'environment', 'conditions']);
+const V28_A5_REVISION_KEYS = new Set(['commit', 'revision', 'sha']);
+const V28_A5_PASS_FAIL_KEYS = new Set(['pass', 'passed', 'ok', 'success', 'result', 'status', 'outcome']);
+const V28_A5_ENTRY_NAME_KEYS = new Set(['id', 'name']);
+// CI definitions never qualify as evidence (operator, 9 Dec: Cejel is offline and cannot see a pass).
+const V28_A5_CI_DEFINITION_PATTERN =
+  /^(?:\.github\/workflows\/|\.circleci\/|\.buildkite\/|\.woodpecker\/|\.gitlab\/ci\/|\.azure-pipelines\/|\.gitlab-ci\.ya?ml$|azure-pipelines\.ya?ml$|Jenkinsfile$|\.travis\.ya?ml$|bitbucket-pipelines\.ya?ml$|\.drone\.ya?ml$|\.?appveyor\.ya?ml$|cloudbuild\.ya?ml$|\.cirrus\.ya?ml$)/;
+const V28_A5_DOCUMENT_OR_IMAGE_PATTERN =
+  /\.(?:md|mdx|markdown|rst|adoc|asciidoc|txt|rtf|pdf|html?|png|jpe?g|gif|svg|webp|ico|bmp|tiff?|avif)$/i;
+const V28_A5_DOCUMENTATION_DIRECTORY_PATTERN = /(?:^|\/)docs?\//i;
+const V28_A5_NOTICE_OR_CHANGELOG_PATTERN =
+  /(?:^|\/)(?:LICEN[CS]E|COPYING|NOTICE|AUTHORS|CHANGELOG|CHANGES|HISTORY|NEWS)(?:[.-][^/]*)?$/i;
+
+interface V28A5Context {
+  readonly repoPath: string;
+  readonly files: ReadonlySet<string>;
+  readonly texts: Map<string, string | undefined>;
+  readonly ancestors: Map<string, boolean>;
+  readonly scanLimitations: Set<string>;
+  names: ReadonlySet<string>;
+}
+
+interface V28A5Target {
+  readonly path: string;
+  readonly fragment?: string;
+  /** A pytest node id's test name (`path::test_name`). */
+  readonly node?: string;
+}
+
+interface V28A5Connection {
+  readonly connection: V28A5ClaimStatusKind;
+  /** The evidence target, as an entry identity. */
+  readonly identity: string;
+  readonly label: string;
+}
+
+interface V28A5Entry {
+  readonly line: number;
+  readonly identity: string;
+  readonly connection: V28A5ClaimStatusKind;
+  readonly subject: string;
+  readonly label: string;
+}
+
+/** Lowercase, a leading `@scope/` removed, then every character that is not a letter or digit. */
+function v28A5Normalise(text: string): string {
+  return text.trim().toLowerCase().replace(/^@[^/\s]+\//, '').replace(/[^\p{L}\p{N}]/gu, '');
+}
+
+/** The words of a name, description or subject: split at non-alphanumerics and lower-to-upper changes. */
+function v28A5Words(text: string): string[] {
+  return text
+    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1 $2')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word !== '');
+}
+
+/** Markdown links read as their text, images and code marks removed, emphasis removed. */
+function v28A5PlainText(text: string): string {
+  return text
+    .replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, ' ')
+    .replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
+    .replace(/`([^`\n]*)`/g, '$1')
+    .replace(/\*\*|__|~~|\*/g, '')
+    .split(/\s+/)
+    .filter((word) => word !== '')
+    .join(' ');
+}
+
+/** A table row's cells as written, trimmed, with no mark removed. */
+function v28A5RawTableCells(line: string): string[] {
+  let row = line.trim();
+  if (row.startsWith('|')) row = row.slice(1);
+  if (row.endsWith('|') && !row.endsWith('\\|')) row = row.slice(0, -1);
+  return row.split(/(?<!\\)\|/).map((cell) => cell.trim());
+}
+
+/** A table header cell, lowercased, its blank runs single, a trailing `?` or `:` removed. */
+function v28A5HeaderName(cell: string): string {
+  let header = cell.toLowerCase().split(/\s+/).filter((word) => word !== '').join(' ');
+  while (header.endsWith('?') || header.endsWith(':')) header = header.slice(0, -1);
+  return header;
+}
+
+/** True where a path's stem ends in, or a directory is, a language tag (`README.fr.md`, `docs/zh-CN/`). */
+function hasV28A5LanguageTag(file: string): boolean {
+  const segments = file.split('/');
+  const base = segments.pop() ?? '';
+  if (segments.some((segment) => V28_A5_LANGUAGE_TAG_PATTERN.test(segment))) return true;
+  const dot = base.lastIndexOf('.');
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  for (let index = 0; index < stem.length; index += 1) {
+    const character = stem[index];
+    if ((character === '.' || character === '_' || character === '-') && V28_A5_LANGUAGE_TAG_PATTERN.test(stem.slice(index + 1))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** A repository-relative path a Markdown link in `from` names, or undefined where it names none. */
+function resolveV28A5LinkPath(from: string, raw: string): string | undefined {
+  let target = raw.trim();
+  if (target.startsWith('<') && target.endsWith('>')) target = target.slice(1, -1);
+  if (target === '' || target.startsWith('#') || target.startsWith('//') || V28_A5_URL_SCHEME_PATTERN.test(target)) return undefined;
+  if (target.includes('?') || /\s/.test(target)) return undefined;
+  const hash = target.indexOf('#');
+  const pathPart = hash === -1 ? target : target.slice(0, hash);
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathPart);
+  } catch {
+    return undefined;
+  }
+  if (decoded === '' || decoded.includes('\\') || decoded.includes('\0')) return undefined;
+  const joined = decoded.startsWith('/')
+    ? posix.normalize(decoded.replace(/^\/+/, ''))
+    : posix.normalize(posix.join(posix.dirname(from), decoded));
+  if (joined === '.' || joined === '..' || joined.startsWith('../') || joined.startsWith('/')) return undefined;
+  return joined;
+}
+
 /**
- * v28's A5 reading: each claim source that reconciles its claims, cited at the section or table
- * that does, in findClaimSourceFiles order. A Cejel-format reconciliation artifact is counted as
- * before, by findClaimRealityReconciliationArtifacts, and is never read here.
+ * Item D1: a claim source is a mirror where its path carries a language tag and it links to another
+ * claim source within its first ten non-empty lines.
  */
-export function readV28A5ClaimStatus(repoPath: string, repoFiles: readonly string[]): V28A5ClaimStatus[] {
-  const statuses: V28A5ClaimStatus[] = [];
+function isV28A5Mirror(file: string, contents: string, claimSources: ReadonlySet<string>): boolean {
+  if (!hasV28A5LanguageTag(file)) return false;
+  const head = contents.split(/\r?\n/).filter((line) => line.trim() !== '').slice(0, 10);
+  for (const line of head) {
+    for (const match of line.matchAll(MARKDOWN_INLINE_LINK_PATTERN)) {
+      if (match[1] === '!') continue;
+      const linked = resolveV28A5LinkPath(file, match[2] ?? '');
+      if (linked !== undefined && linked !== file && claimSources.has(linked)) return true;
+    }
+    const definition = MARKDOWN_REFERENCE_DEFINITION_PATTERN.exec(line);
+    const linked = definition ? resolveV28A5LinkPath(file, definition[1] ?? '') : undefined;
+    if (linked !== undefined && linked !== file && claimSources.has(linked)) return true;
+  }
+  return false;
+}
+
+/** Item C: documentation, images, claim sources, notices, changelogs and CI definitions never qualify. */
+function isV28A5NeverEvidence(file: string): boolean {
+  return (
+    isClaimSourceFile(file) ||
+    isClaimRealityReconciliationPath(file) ||
+    V28_A5_DOCUMENT_OR_IMAGE_PATTERN.test(file) ||
+    V28_A5_DOCUMENTATION_DIRECTORY_PATTERN.test(file) ||
+    V28_A5_NOTICE_OR_CHANGELOG_PATTERN.test(file) ||
+    V28_A5_CI_DEFINITION_PATTERN.test(file)
+  );
+}
+
+/**
+ * A file the reading reads beyond the claim sources (a manifest, a test, a result, a guard). Read
+ * only where it is a regular file within the content ceiling, and attributed to no signal: an
+ * unread target earns zero, and must not abstain reconciliation_artifact_depth, which at 0 would
+ * leave A5's average and raise it. A Git LFS pointer is not its content and reads as nothing.
+ */
+function readV28A5File(context: V28A5Context, file: string): string | undefined {
+  if (context.texts.has(file)) return context.texts.get(file);
+  let text: string | undefined;
+  const fullPath = join(context.repoPath, file);
+  try {
+    const stat = lstatSync(fullPath);
+    if (stat.isFile() && stat.size <= MAX_REPOSITORY_CONTENT_BYTES) {
+      const read = withoutContentReadAttribution(() => readRepoText(fullPath, 'utf8'));
+      text = isGitLfsPointerText(read) ? undefined : read;
+    }
+  } catch {
+    text = undefined;
+  }
+  context.texts.set(file, text);
+  return text;
+}
+
+/** A TOML file's tables, read line by line: each `[table]` or `[[array]]` and its string values. */
+function v28A5TomlTables(text: string): { name: string; array: boolean; values: Map<string, string> }[] {
+  const tables = [{ name: '', array: false, values: new Map<string, string>() }];
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line === '' || line.startsWith('#')) continue;
+    const header = /^(\[\[?)([^[\]]+)\]\]?$/.exec(line);
+    if (header) {
+      tables.push({ name: (header[2] ?? '').trim(), array: header[1] === '[[', values: new Map() });
+      continue;
+    }
+    const pair = /^("[^"]*"|'[^']*'|[A-Za-z0-9_-]+)[ \t]*=[ \t]*(?:"([^"]*)"|'([^']*)')/.exec(line);
+    if (!pair) continue;
+    const key = (pair[1] ?? '').replace(/^["']/, '').replace(/["']$/, '');
+    tables[tables.length - 1]?.values.set(key, pair[2] ?? pair[3] ?? '');
+  }
+  return tables;
+}
+
+/** The `origin` remote's repository name, from the scanned clone's own `.git/config`. */
+function readV28A5OriginRepositoryName(repoPath: string): string | undefined {
+  const configPath = join(repoPath, '.git', 'config');
+  let text: string;
+  try {
+    const stat = lstatSync(configPath);
+    if (!stat.isFile() || stat.size > MAX_REPOSITORY_CONTENT_BYTES) return undefined;
+    text = withoutContentReadAttribution(() => readRepoText(configPath, 'utf8'));
+  } catch {
+    return undefined;
+  }
+  let inOrigin = false;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line.startsWith('[')) {
+      inOrigin = /^\[remote[ \t]+"origin"\]$/.test(line);
+      continue;
+    }
+    if (!inOrigin) continue;
+    const url = /^url[ \t]*=[ \t]*(\S+)$/.exec(line)?.[1];
+    if (url === undefined) continue;
+    let trimmed = url;
+    while (trimmed.endsWith('/')) trimmed = trimmed.slice(0, -1);
+    const name = trimmed.split(/[/:]/).pop()?.replace(/\.git$/i, '');
+    return name === undefined || name === '' ? undefined : name;
+  }
+  return undefined;
+}
+
+/** A name in both forms a column header may use: normalised, and for a scoped npm name, whole. */
+function v28A5NameForms(name: string): string[] {
+  const forms = [v28A5Normalise(name)];
+  if (/^@[^/\s]+\//.test(name.trim())) forms.push(name.trim().toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''));
+  return forms.filter((form) => form !== '');
+}
+
+/**
+ * Item B: the project's names, normalised. The values root manifests declare (package.json `name`
+ * and `bin` command names; pyproject.toml `[project]` name and `[project.scripts]` keys; Cargo.toml
+ * `[package]` and `[[bin]]` names; go.mod's module path's last segment), and the root README's first
+ * level-1 heading where it normalises to one of them or to the origin URL's repository name.
+ */
+function readV28A5ProjectNames(context: V28A5Context): Set<string> {
+  const declared: string[] = [];
+  const readManifest = (file: string) => (context.files.has(file) ? readV28A5File(context, file) : undefined);
+  const packageJson = parseJsonObject(readManifest('package.json') ?? '');
+  if (packageJson) {
+    if (typeof packageJson.name === 'string') declared.push(packageJson.name);
+    if (isRecord(packageJson.bin)) declared.push(...Object.keys(packageJson.bin));
+  }
+  for (const table of v28A5TomlTables(readManifest('pyproject.toml') ?? '')) {
+    if (table.name === 'project' && !table.array) declared.push(table.values.get('name') ?? '');
+    if (table.name === 'project.scripts' && !table.array) declared.push(...table.values.keys());
+  }
+  for (const table of v28A5TomlTables(readManifest('Cargo.toml') ?? '')) {
+    if ((table.name === 'package' && !table.array) || (table.name === 'bin' && table.array)) {
+      declared.push(table.values.get('name') ?? '');
+    }
+  }
+  for (const line of (readManifest('go.mod') ?? '').split(/\r?\n/)) {
+    const modulePath = /^module[ \t]+"?([^\s"]+)"?/.exec(line.trim())?.[1];
+    if (modulePath === undefined) continue;
+    declared.push(modulePath.split('/').pop() ?? '');
+    break;
+  }
+  const names = new Set(declared.flatMap(v28A5NameForms));
+  const readme = context.files.has('README.md') ? 'README.md' : context.files.has('readme.md') ? 'readme.md' : undefined;
+  const heading = readme === undefined ? undefined : v28A5FirstLevelOneHeading(readV28A5File(context, readme) ?? '');
+  const normalisedHeading = heading === undefined ? '' : v28A5Normalise(heading);
+  if (normalisedHeading !== '' && !names.has(normalisedHeading)) {
+    const repositoryName = readV28A5OriginRepositoryName(context.repoPath);
+    if (repositoryName !== undefined && v28A5Normalise(repositoryName) === normalisedHeading) names.add(normalisedHeading);
+  }
+  return names;
+}
+
+/** The first ATX level-1 heading's text outside fenced code blocks. */
+function v28A5FirstLevelOneHeading(contents: string): string | undefined {
+  let inFence = false;
+  for (const line of contents.split(/\r?\n/)) {
+    if (V28_A5_FENCE_PATTERN.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    if (/^#(?:[ \t]|$)/.test(line)) return v28A5HeadingText(line);
+  }
+  return undefined;
+}
+
+/** A locator (item C): a Markdown link target or a code-span path, resolved to a tracked file. */
+function resolveV28A5Locator(context: V28A5Context, claimSource: string, raw: string): V28A5Target | undefined {
+  let target = raw.trim();
+  if (target.startsWith('<') && target.endsWith('>')) target = target.slice(1, -1);
+  const hash = target.indexOf('#');
+  const fragment = hash === -1 ? undefined : target.slice(hash + 1);
+  let pathPart = hash === -1 ? target : target.slice(0, hash);
+  let node: string | undefined;
+  const nodeSeparator = pathPart.indexOf('::');
+  if (nodeSeparator !== -1) {
+    if (fragment !== undefined) return undefined;
+    node = pathPart.slice(nodeSeparator + 2).split('::').pop();
+    pathPart = pathPart.slice(0, nodeSeparator);
+    if (node === undefined || !V28_A5_IDENTIFIER_PATTERN.test(node)) return undefined;
+  }
+  const path = resolveV28A5LinkPath(claimSource, pathPart);
+  if (path === undefined || !context.files.has(path) || isV28A5NeverEvidence(path)) return undefined;
+  return { path, ...(fragment === undefined ? {} : { fragment }), ...(node === undefined ? {} : { node }) };
+}
+
+/** Each locator in a stretch of Markdown, in order: inline link targets (not images) and code spans. */
+function v28A5Locators(text: string): { raw: string; index: number }[] {
+  const locators: { raw: string; index: number }[] = [];
+  for (const match of text.matchAll(MARKDOWN_INLINE_LINK_PATTERN)) {
+    if (match[1] === '!') continue;
+    locators.push({ raw: match[2] ?? '', index: match.index ?? 0 });
+  }
+  for (const match of text.matchAll(MARKDOWN_CODE_SPAN_PATTERN)) {
+    const content = (match[1] ?? '').trim();
+    if (content === '' || /\s/.test(content)) continue;
+    locators.push({ raw: content, index: match.index ?? 0 });
+  }
+  return locators.sort((left, right) => left.index - right.index);
+}
+
+interface V28A5TestDefinition {
+  /** The lines a `#L<n>` anchor may name: the definition, and for an attribute, the function under it. */
+  readonly lines: readonly number[];
+  readonly name: string;
+  /** True for a named test function; false for an `it(`, `test(` or `describe(` description. */
+  readonly isFunction: boolean;
+}
+
+/** First JVM method name before `(`, scanned linearly without regex backtracking. */
+function v28A5JvmMethodName(line: string): string | undefined {
+  const paren = line.indexOf('(');
+  if (paren <= 0) return undefined;
+  let end = paren;
+  while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end -= 1;
+  let start = end;
+  while (start > 0 && /\w/.test(line[start - 1] ?? '')) start -= 1;
+  return start < end ? line.slice(start, end) : undefined;
+}
+
+/** Item C1: the test definitions in one test file. */
+function v28A5TestDefinitions(text: string): V28A5TestDefinition[] {
+  const lines = text.split(/\r?\n/);
+  const definitions: V28A5TestDefinition[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? '';
+    const named = V28_A5_PYTHON_TEST_DEFINITION.exec(line) ?? V28_A5_GO_TEST_DEFINITION.exec(line);
+    if (named) {
+      definitions.push({ lines: [index + 1], name: named[1] ?? '', isFunction: true });
+      continue;
+    }
+    const described = V28_A5_JS_TEST_DEFINITION.exec(line);
+    if (described) {
+      definitions.push({ lines: [index + 1], name: described[1] ?? described[2] ?? described[3] ?? '', isFunction: false });
+      continue;
+    }
+    const rust = V28_A5_RUST_TEST_ATTRIBUTE.test(line);
+    if (!rust && !V28_A5_JVM_TEST_ANNOTATION.test(line)) continue;
+    for (let next = index + 1; next < lines.length && next <= index + 8; next += 1) {
+      const following = lines[next] ?? '';
+      if (following.trim() === '' || V28_A5_ATTRIBUTE_LINE.test(following)) continue;
+      const name = rust ? V28_A5_RUST_FUNCTION.exec(following)?.[1] : v28A5JvmMethodName(following);
+      if (name !== undefined) definitions.push({ lines: [index + 1, next + 1], name, isFunction: true });
+      break;
+    }
+  }
+  return definitions;
+}
+
+/** True where `words` holds every word of the subject. */
+function v28A5HoldsSubject(text: string, subjectWords: readonly string[]): boolean {
+  const words = new Set(v28A5Words(text));
+  return subjectWords.length > 0 && subjectWords.every((word) => words.has(word));
+}
+
+/**
+ * Item C1, a named check: a pytest node id, a `#L<n>` anchor on a test definition, or a `#<name>`
+ * fragment equal to a test function's name, in a test file. The test's name or description holds
+ * every word of a subject of at most four words. It says a check exists, never that it passed.
+ */
+function v28A5NamedTest(context: V28A5Context, target: V28A5Target, subjectWords: readonly string[]): V28A5Connection | undefined {
+  if (subjectWords.length === 0 || subjectWords.length > 4) return undefined;
+  if (!isTestFile(target.path, WITAN_RUBRIC_VERSION_V28)) return undefined;
+  if (target.node === undefined && target.fragment === undefined) return undefined;
+  if (target.node !== undefined && !target.path.endsWith('.py')) return undefined;
+  const text = readV28A5File(context, target.path);
+  if (text === undefined) return undefined;
+  const definitions = v28A5TestDefinitions(text);
+  let definition: V28A5TestDefinition | undefined;
+  if (target.node !== undefined) {
+    definition = definitions.find(({ isFunction, name }) => isFunction && name === target.node);
+  } else {
+    const fragment = target.fragment ?? '';
+    const anchored = V28_A5_LINE_ANCHOR_PATTERN.exec(fragment);
+    if (anchored) {
+      const line = Number(anchored[1]);
+      definition = definitions.find(({ lines }) => lines.includes(line));
+    } else if (V28_A5_IDENTIFIER_PATTERN.test(fragment)) {
+      definition = definitions.find(({ isFunction, name }) => isFunction && name === fragment);
+    }
+  }
+  if (!definition || !v28A5HoldsSubject(definition.name, subjectWords)) return undefined;
+  return {
+    connection: 'test',
+    identity: `test:${target.path}::${definition.name}`,
+    label: `checked by test "${definition.name}" in ${target.path}`,
+  };
+}
+
+/** Resolves an RFC 6901 JSON pointer (`/a/0/b`) against a parsed document. */
+function v28A5JsonPointer(root: unknown, pointer: string): unknown {
+  let value = root;
+  for (const token of pointer.slice(1).split('/')) {
+    const key = token.replaceAll('~1', '/').replaceAll('~0', '~');
+    if (Array.isArray(value)) {
+      if (!/^(?:0|[1-9]\d{0,8})$/.test(key)) return undefined;
+      value = value[Number(key)];
+    } else if (isRecord(value) && Object.hasOwn(value, key)) {
+      value = value[key];
+    } else {
+      return undefined;
+    }
+  }
+  return value;
+}
+
+/** A result file's entries a subject may name: the root array's, or the root object's (and its arrays'). */
+function v28A5ResultEntries(root: unknown): { pointer: string; entry: Record<string, unknown> }[] {
+  const escape = (key: string) => key.replaceAll('~', '~0').replaceAll('/', '~1');
+  const entries: { pointer: string; entry: Record<string, unknown> }[] = [];
+  const fromArray = (prefix: string, values: readonly unknown[]) =>
+    values.forEach((value, index) => {
+      if (isRecord(value)) entries.push({ pointer: `${prefix}/${index}`, entry: value });
+    });
+  if (Array.isArray(root)) fromArray('', root);
+  else if (isRecord(root)) {
+    for (const [key, value] of Object.entries(root)) {
+      if (isRecord(value)) entries.push({ pointer: `/${escape(key)}`, entry: value });
+      else if (Array.isArray(value)) fromArray(`/${escape(key)}`, value);
+    }
+  }
+  return entries;
+}
+
+/** A pass/fail field's verdict: true for a pass, false for a failure, undefined for anything else. */
+function v28A5PassFailValue(value: unknown): boolean | undefined {
+  if (typeof value === 'boolean') return value;
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim().toLowerCase();
+  if (['pass', 'passed', 'ok', 'success', 'succeeded', 'true'].includes(text)) return true;
+  if (['fail', 'failed', 'failure', 'error', 'false'].includes(text)) return false;
+  return undefined;
+}
+
+/** True where `revision` names HEAD or an ancestor of it in the scanned clone (git merge-base). */
+function isV28A5AncestorRevision(context: V28A5Context, revision: string): boolean {
+  const cached = context.ancestors.get(revision);
+  if (cached !== undefined) return cached;
+  const result = execGit(['merge-base', '--is-ancestor', revision, 'HEAD'], { cwd: context.repoPath });
+  if (!result.ok) {
+    const normalNo = result.reason === 'exec_failed' && (result.exitCode === 1 || result.exitCode === 128);
+    if (!normalNo && !isExpectedGitAbsence(result)) {
+      context.scanLimitations.add(
+        `${describeGitFailure(result.reason, 'v28 A5 result-revision ancestry check')} Cejel withheld v28 A5 recorded-result credit for revisions whose ancestry could not be checked.`,
+      );
+    }
+  }
+  context.ancestors.set(revision, result.ok);
+  return result.ok;
+}
+
+/**
+ * Item C2, a recorded result: a JSON entry named by a `#/json/pointer` fragment, or the single entry
+ * whose `name` or `id` normalises to the subject, carrying a measurement or a pass/fail field, a
+ * configuration field and a revision that is HEAD or an ancestor of it. A measured claim's number
+ * equals the entry's one measurement; a passed or verified claim needs a field that shows a pass.
+ */
+function v28A5RecordedResult(
+  context: V28A5Context,
+  target: V28A5Target,
+  subject: string,
+  phrase: string,
+  statedNumber: number | undefined,
+): V28A5Connection | undefined {
+  if (!/\.json$/i.test(target.path) || target.node !== undefined) return undefined;
+  const text = readV28A5File(context, target.path);
+  if (text === undefined) return undefined;
+  let root: unknown;
+  try {
+    root = JSON.parse(stripBom(text)) as unknown;
+  } catch {
+    return undefined;
+  }
+  let pointer: string;
+  let entry: Record<string, unknown>;
+  if (target.fragment !== undefined) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(target.fragment);
+    } catch {
+      return undefined;
+    }
+    if (!decoded.startsWith('/')) return undefined;
+    const value = v28A5JsonPointer(root, decoded);
+    if (!isRecord(value)) return undefined;
+    pointer = decoded;
+    entry = value;
+  } else {
+    const wanted = v28A5Normalise(subject);
+    if (wanted === '') return undefined;
+    const named = v28A5ResultEntries(root).filter(({ entry: candidate }) =>
+      [...V28_A5_ENTRY_NAME_KEYS].some((key) => {
+        const value = candidate[key];
+        return (typeof value === 'string' || typeof value === 'number') && v28A5Normalise(String(value)) === wanted;
+      }),
+    );
+    if (named.length !== 1 || !named[0]) return undefined;
+    ({ pointer, entry } = named[0]);
+  }
+  const keys = Object.keys(entry);
+  const hasConfiguration = keys.some((key) => {
+    if (!V28_A5_CONFIG_KEYS.has(key.toLowerCase())) return false;
+    const value = entry[key];
+    return (typeof value === 'string' && value.trim() !== '') || (isRecord(value) && Object.keys(value).length > 0);
+  });
+  if (!hasConfiguration) return undefined;
+  const revisions = keys.filter((key) => V28_A5_REVISION_KEYS.has(key.toLowerCase())).map((key) => entry[key]);
+  if (revisions.length !== 1) return undefined;
+  const revision = revisions[0];
+  if (typeof revision !== 'string' || !V28_A5_REVISION_PATTERN.test(revision)) return undefined;
+  const reserved = (key: string) => {
+    const lower = key.toLowerCase();
+    return V28_A5_CONFIG_KEYS.has(lower) || V28_A5_REVISION_KEYS.has(lower) || V28_A5_PASS_FAIL_KEYS.has(lower) || V28_A5_ENTRY_NAME_KEYS.has(lower);
+  };
+  const verdicts = keys
+    .filter((key) => V28_A5_PASS_FAIL_KEYS.has(key.toLowerCase()))
+    .map((key) => v28A5PassFailValue(entry[key]))
+    .filter((verdict): verdict is boolean => verdict !== undefined);
+  const measurements = keys
+    .filter((key) => !reserved(key))
+    .map((key) => entry[key])
+    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+  if (verdicts.length === 0 && measurements.length === 0) return undefined;
+  if (phrase === 'measured') {
+    if (statedNumber === undefined || measurements.length !== 1 || measurements[0] !== statedNumber) return undefined;
+  } else if (verdicts.length === 0 || verdicts.includes(false)) {
+    return undefined;
+  }
+  if (!isV28A5AncestorRevision(context, revision)) return undefined;
+  return {
+    connection: 'result',
+    identity: `result:${target.path}#${pointer}`,
+    label: `has a recorded result in ${target.path}#${pointer}`,
+  };
+}
+
+/** The statement that starts at `start`: up to a `;`, a line end or a closing bracket at depth 0. */
+function v28A5StatementText(text: string, start: number): string {
+  let depth = 0;
+  let index = start;
+  while (index < text.length) {
+    const character = text[index];
+    if (character === '"' || character === "'" || character === '`') {
+      index += 1;
+      while (index < text.length && text[index] !== character) index += text[index] === '\\' ? 2 : 1;
+      index += 1;
+      continue;
+    }
+    if (character === '(' || character === '[' || character === '{') depth += 1;
+    else if (character === ')' || character === ']' || character === '}') {
+      if (depth === 0) break;
+      depth -= 1;
+    } else if ((character === ';' || character === '\n') && depth === 0) break;
+    index += 1;
+  }
+  return text.slice(start, index);
+}
+
+/** String literals in one statement, scanned linearly without regex backtracking. */
+function v28A5StringLiterals(statement: string): string[] {
+  const literals: string[] = [];
+  for (let index = 0; index < statement.length; index += 1) {
+    const quote = statement[index];
+    if (quote !== "'" && quote !== '"' && quote !== '`') continue;
+    const start = index + 1;
+    index += 1;
+    while (index < statement.length) {
+      const ch = statement[index];
+      if (ch === '\\') {
+        index += 2;
+        continue;
+      }
+      if (ch === '\n' && quote !== '`') break;
+      if (ch === quote) {
+        literals.push(statement.slice(start, index));
+        break;
+      }
+      index += 1;
+    }
+  }
+  return literals;
+}
+
+/**
+ * Item C3, an implementation guard, for a boundary outcome: a `#L<n>` or `#L<n>-L<m>` anchor into an
+ * implementation file whose lines hold an enforcing statement with a string literal that holds every
+ * word of the subject.
+ */
+function v28A5ImplementationGuard(context: V28A5Context, target: V28A5Target, subjectWords: readonly string[]): V28A5Connection | undefined {
+  if (target.fragment === undefined || target.node !== undefined || subjectWords.length === 0) return undefined;
+  if (!isImplementationFile(target.path) || isTestOrFixturePath(target.path) || isTestFile(target.path, WITAN_RUBRIC_VERSION_V28)) {
+    return undefined;
+  }
+  const anchor = V28_A5_LINE_RANGE_ANCHOR_PATTERN.exec(target.fragment);
+  if (!anchor) return undefined;
+  const first = Number(anchor[1]);
+  const last = anchor[2] === undefined ? first : Number(anchor[2]);
+  if (first < 1 || last < first || last - first >= V28_A5_MAX_GUARD_LINES) return undefined;
+  const text = readV28A5File(context, target.path);
+  if (text === undefined) return undefined;
+  const lines = text.split(/\r?\n/);
+  if (last > lines.length) return undefined;
+  const anchored = lines.slice(first - 1, last).join('\n');
+  for (const enforcing of anchored.matchAll(V28_A5_ENFORCING_PATTERN)) {
+    const statement = v28A5StatementText(anchored, (enforcing.index ?? 0) + enforcing[0].length);
+    for (const literal of v28A5StringLiterals(statement)) {
+      if (!v28A5HoldsSubject(literal, subjectWords)) continue;
+      const range = anchor[2] === undefined ? `L${first}` : `L${first}-L${last}`;
+      return { connection: 'guard', identity: `guard:${target.path}#${range}`, label: `enforced at ${target.path}#${range}` };
+    }
+  }
+  return undefined;
+}
+
+/** Item C: the first connection one locator makes for one claim, or undefined. */
+function v28A5Connect(
+  context: V28A5Context,
+  claimSource: string,
+  locator: string,
+  claim: { readonly subject: string; readonly outcome: V28A5OutcomePhrase; readonly statedNumber?: number },
+): V28A5Connection | undefined {
+  const target = resolveV28A5Locator(context, claimSource, locator);
+  if (!target) return undefined;
+  const subjectWords = v28A5Words(claim.subject);
+  switch (claim.outcome.outcome) {
+    case 'support':
+      return v28A5NamedTest(context, target, subjectWords);
+    case 'boundary':
+      return v28A5NamedTest(context, target, subjectWords) ?? v28A5ImplementationGuard(context, target, subjectWords);
+    case 'result':
+      return v28A5RecordedResult(context, target, claim.subject, claim.outcome.phrase, claim.statedNumber);
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Item B, a table's complete outcome cell: after emphasis is removed, one outcome phrase, optionally
+ * led by one status mark, followed by nothing or by a condition that starts with a condition word.
+ * A link, an image or any other text makes it incomplete.
+ */
+function v28A5CompleteOutcome(raw: string): V28A5OutcomePhrase | undefined {
+  if (/!\[|\]\(|<img|https?:/i.test(raw)) return undefined;
+  let text = raw.replace(/\*\*|__|~~|\*/g, '').trim();
+  while (text.startsWith('_')) text = text.slice(1);
+  while (text.endsWith('_')) text = text.slice(0, -1);
+  const mark = V28_A5_STATUS_MARK_PATTERN.exec(text);
+  if (mark) text = text.slice(mark[0].length).replace(/^️/u, '').trim();
+  const words = text.split(/\s+/).filter((word) => word !== '');
+  const lower = words.map((word) => word.toLowerCase());
+  for (const outcome of V28_A5_OUTCOME_PHRASES) {
+    if (!outcome.words.every((word, index) => lower[index] === word)) continue;
+    const condition = words.slice(outcome.words.length);
+    if (condition.length === 0) return outcome;
+    const conditionWord = lower[outcome.words.length] ?? '';
+    if (V28_A5_CONDITION_WORDS.has(conditionWord) && condition.length > 1 && !/[[\]()<>!`|]/.test(condition.join(' '))) {
+      return outcome;
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
+/** Each validated entry in one table (items B and C). */
+function v28A5TableEntries(
+  context: V28A5Context,
+  claimSource: string,
+  header: readonly string[],
+  rows: readonly { line: number; raw: string }[],
+): V28A5Entry[] {
+  const names = header.map(v28A5HeaderName);
+  const indices = (test: (name: string) => boolean) => names.flatMap((name, column) => (test(name) ? [column] : []));
+  const claimColumns = indices((name) => V28_A5_CLAIM_HEADERS.has(name));
+  const outcomeColumns = indices((name) => V28_A5_STATUS_COLUMN_PATTERN.test(name) || V28_A5_OUTCOME_HEADERS.has(name));
+  const evidenceColumns = indices((name) => V28_A5_EVIDENCE_HEADERS.has(name));
+  const idColumns = indices((name) => V28_A5_ID_HEADERS.has(name));
+  let subjectColumn: number;
+  let outcomeColumn: number;
+  if (claimColumns.length === 1 && outcomeColumns.length === 1 && evidenceColumns.length <= 1 && claimColumns[0] !== outcomeColumns[0]) {
+    subjectColumn = claimColumns[0] as number;
+    outcomeColumn = outcomeColumns[0] as number;
+  } else {
+    const projectColumns = header.flatMap((cell, column) => (context.names.has(v28A5Normalise(cell)) ? [column] : []));
+    if (projectColumns.length !== 1 || projectColumns[0] === 0) return [];
+    subjectColumn = 0;
+    outcomeColumn = projectColumns[0] as number;
+  }
+  const locatorColumns = evidenceColumns.length === 1 ? evidenceColumns : [subjectColumn];
+  const entries: V28A5Entry[] = [];
+  for (const { line, raw } of rows) {
+    const cells = v28A5RawTableCells(raw);
+    const subject = v28A5PlainText(cells[subjectColumn] ?? '');
+    if (subject === '' || V28_A5_STATUS_MARK_PATTERN.test(subject) || !/\p{L}/u.test(subject)) continue;
+    const outcome = v28A5CompleteOutcome(cells[outcomeColumn] ?? '');
+    if (!outcome) continue;
+    for (const column of locatorColumns) {
+      const connection = v28A5Locators(cells[column] ?? '')
+        .map(({ raw: locator }) => v28A5Connect(context, claimSource, locator, { subject, outcome }))
+        .find((found) => found !== undefined);
+      if (!connection) continue;
+      const idCell = idColumns.length === 1 ? v28A5PlainText(cells[idColumns[0] as number] ?? '') : '';
+      const anchor = V28_A5_EXPLICIT_ID_PATTERN.exec(raw)?.[1];
+      const explicit = idCell !== '' ? idCell : anchor;
+      entries.push({
+        line,
+        identity: explicit === undefined ? connection.identity : `id:${explicit.toLowerCase()}`,
+        connection: connection.connection,
+        subject,
+        label: connection.label,
+      });
+      break;
+    }
+  }
+  return entries;
+}
+
+/** Text with each code span and link target blanked to spaces, so neither is read as prose. */
+function v28A5MaskLocators(text: string): string {
+  // Match indices are UTF-16 offsets, so the mask is applied to UTF-16 code units and every offset
+  // into the masked text is an offset into `text`.
+  const units = text.split('');
+  const blankUnits = (from: number, to: number) => {
+    for (let index = from; index < to && index < units.length; index += 1) units[index] = ' ';
+  };
+  for (const match of text.matchAll(MARKDOWN_CODE_SPAN_PATTERN)) {
+    const start = match.index ?? 0;
+    blankUnits(start, start + match[0].length);
+  }
+  for (const match of text.matchAll(MARKDOWN_INLINE_LINK_PATTERN)) {
+    const start = match.index ?? 0;
+    const target = match[0].indexOf('](');
+    blankUnits(start + (target === -1 ? 0 : target + 1), start + match[0].length);
+  }
+  return units.join('');
+}
+
+/** A prose subject read off the text before its outcome phrase (item B), or undefined. */
+function v28A5ProseSubject(text: string): string | undefined {
+  const words = v28A5PlainText(text).split(' ').filter((word) => word !== '');
+  const bare = (word: string) => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  while (words.length > 0 && V28_A5_SUBJECT_LEADING_WORDS.has(bare(words[0] ?? ''))) words.shift();
+  while (words.length > 0 && (V28_A5_SUBJECT_TRAILING_WORDS.has(bare(words[words.length - 1] ?? '')) || bare(words[words.length - 1] ?? '') === '')) {
+    words.pop();
+  }
+  let subject = words.join(' ');
+  while (/[,;:.–—-]$/u.test(subject)) subject = subject.slice(0, -1).trimEnd();
+  return /\p{L}/u.test(subject) ? subject : undefined;
+}
+
+/**
+ * Item B, prose: each sentence of a passage that holds, in order, a subject, an outcome phrase and
+ * an evidence locator that connects (item C). At most one entry a sentence.
+ */
+function v28A5ProseEntries(context: V28A5Context, claimSource: string, passage: { line: number; text: string }): V28A5Entry[] {
+  const masked = v28A5MaskLocators(passage.text);
+  const entries: V28A5Entry[] = [];
+  let sentenceStart = 0;
+  for (let index = 0; index <= masked.length; index += 1) {
+    const atEnd = index === masked.length;
+    const character = masked[index] ?? '';
+    const ends = atEnd || ((character === '.' || character === '!' || character === '?') && (index + 1 === masked.length || /\s/.test(masked[index + 1] ?? '')));
+    if (!ends) continue;
+    const end = atEnd ? index : index + 1;
+    const entry = v28A5SentenceEntry(context, claimSource, passage, masked, sentenceStart, end);
+    if (entry) entries.push(entry);
+    sentenceStart = end;
+  }
+  return entries;
+}
+
+function v28A5SentenceEntry(
+  context: V28A5Context,
+  claimSource: string,
+  passage: { line: number; text: string },
+  masked: string,
+  start: number,
+  end: number,
+): V28A5Entry | undefined {
+  const sentence = passage.text.slice(start, end);
+  const maskedSentence = masked.slice(start, end);
+  const tokens = [...maskedSentence.matchAll(/[\p{L}\p{N}']+/gu)].map((match) => ({
+    word: match[0].toLowerCase(),
+    start: match.index ?? 0,
+    end: (match.index ?? 0) + match[0].length,
+  }));
+  const locators = v28A5Locators(sentence);
+  if (locators.length === 0) return undefined;
+  for (let index = 0; index < tokens.length; index += 1) {
+    const outcome = V28_A5_OUTCOME_PHRASES.find(({ words }) => words.every((word, offset) => tokens[index + offset]?.word === word));
+    if (!outcome || outcome.outcome === 'none') continue;
+    const phraseStart = tokens[index]?.start ?? 0;
+    const phraseEnd = tokens[index + outcome.words.length - 1]?.end ?? phraseStart;
+    const subject = v28A5ProseSubject(sentence.slice(0, phraseStart));
+    if (subject === undefined) continue;
+    for (const locator of locators.filter(({ index: at }) => at >= phraseEnd)) {
+      const numberText = V28_A5_NUMBER_PATTERN.exec(maskedSentence.slice(phraseEnd, locator.index))?.[0];
+      const connection = v28A5Connect(context, claimSource, locator.raw, {
+        subject,
+        outcome,
+        ...(numberText === undefined ? {} : { statedNumber: Number(numberText) }),
+      });
+      if (!connection) continue;
+      const explicit = V28_A5_EXPLICIT_ID_PATTERN.exec(sentence)?.[1];
+      const lineOffset = passage.text.slice(0, start + (sentence.length - sentence.trimStart().length)).split('\n').length - 1;
+      return {
+        line: passage.line + lineOffset,
+        identity: explicit === undefined ? connection.identity : `id:${explicit.toLowerCase()}`,
+        connection: connection.connection,
+        subject,
+        label: connection.label,
+      };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * One claim source's validated entries, in line order: every table body row, and every prose
+ * sentence or list item under a status or negative-space heading, outside fenced code blocks.
+ */
+function readV28A5Entries(context: V28A5Context, claimSource: string, contents: string): V28A5Entry[] {
+  const lines = contents.split(/\r?\n/);
+  const entries: V28A5Entry[] = [];
+  let inFence = false;
+  let qualifying = false;
+  let passage: { line: number; text: string } | undefined;
+  const flush = () => {
+    if (passage) entries.push(...v28A5ProseEntries(context, claimSource, passage));
+    passage = undefined;
+  };
+  for (let index = 0; index < lines.length; index += 1) {
+    const text = lines[index] ?? '';
+    if (V28_A5_FENCE_PATTERN.test(text)) {
+      flush();
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    if (V28_A5_ATX_HEADING_PATTERN.test(text)) {
+      flush();
+      qualifying = NEGATIVE_SPACE_SECTION_PATTERN.test(text) || V28_A5_STATUS_HEADING_PATTERN.test(v28A5HeadingText(text));
+      continue;
+    }
+    if (text.trim() === '') {
+      flush();
+      continue;
+    }
+    const delimiter = lines[index + 1];
+    if (text.includes('|') && delimiter !== undefined && delimiter.includes('|') && isV28A5TableDelimiter(delimiter)) {
+      flush();
+      const rows: { line: number; raw: string }[] = [];
+      let row = index + 2;
+      for (; row < lines.length; row += 1) {
+        const rowText = lines[row] ?? '';
+        if (rowText.trim() === '' || !rowText.includes('|')) break;
+        rows.push({ line: row + 1, raw: rowText });
+      }
+      entries.push(...v28A5TableEntries(context, claimSource, v28A5TableCells(text), rows));
+      index = row - 1;
+      continue;
+    }
+    if (!qualifying) continue;
+    if (V28_A5_LIST_MARKER_PATTERN.test(text)) {
+      flush();
+      passage = { line: index + 1, text: text.replace(V28_A5_LIST_MARKER_PATTERN, '') };
+      continue;
+    }
+    if (passage) passage.text += `\n${text}`;
+    else passage = { line: index + 1, text };
+  }
+  flush();
+  return entries.sort((left, right) => left.line - right.line);
+}
+
+/**
+ * v28's A5 reading: each counted record, cited at its first validated entry. Claim sources are read
+ * in findClaimSourceFiles order, each mirror after the claim sources it could mirror; a record
+ * counts only where it carries an entry identity no counted record carries. A Cejel-format
+ * reconciliation artifact is counted as before, by findClaimRealityReconciliationArtifacts, and is
+ * never read here.
+ */
+export function readV28A5ClaimStatus(
+  repoPath: string,
+  repoFiles: readonly string[],
+  scanLimitations: Set<string> = new Set(),
+): V28A5ClaimStatus[] {
+  const sources: { path: string; contents: string }[] = [];
   for (const file of findClaimSourceFiles(repoFiles)) {
     if (isClaimRealityReconciliationPath(file)) continue;
     const fullPath = join(repoPath, file);
     if (!isRegularFile(fullPath)) continue;
-    const block = readV28A5StatusBlock(readRepoText(fullPath, 'utf8'));
-    if (!block) continue;
+    sources.push({ path: file, contents: readRepoText(fullPath, 'utf8') });
+  }
+  // Item A: a claim source the first reading would not credit has no candidate.
+  const candidates = sources.filter(({ contents }) => readV28A5StatusBlock(contents) !== undefined);
+  if (candidates.length === 0) return [];
+  const context: V28A5Context = {
+    repoPath,
+    files: new Set(repoFiles),
+    texts: new Map(),
+    ancestors: new Map(),
+    scanLimitations,
+    names: new Set(),
+  };
+  context.names = readV28A5ProjectNames(context);
+  const claimSources = new Set(sources.map(({ path }) => path));
+  const mirrors = new Set(
+    candidates.filter(({ path, contents }) => isV28A5Mirror(path, contents, claimSources)).map(({ path }) => path),
+  );
+  const ordered = [...candidates.filter(({ path }) => !mirrors.has(path)), ...candidates.filter(({ path }) => mirrors.has(path))];
+  const counted = new Set<string>();
+  const statuses: V28A5ClaimStatus[] = [];
+  for (const { path, contents } of ordered) {
+    const entries = readV28A5Entries(context, path, contents);
+    const first = entries[0];
+    if (!first || entries.every(({ identity }) => counted.has(identity))) continue;
+    for (const { identity } of entries) counted.add(identity);
+    const subject = first.subject.length > 80 ? `${first.subject.slice(0, 79)}…` : first.subject;
     statuses.push({
-      path: file,
-      line: block.line,
-      kind: block.kind,
-      label:
-        block.kind === 'section'
-          ? `Claim status section "${block.heading ?? ''}" says which of this file's claims hold`
-          : "Claim status table says which of this file's claims hold",
+      path,
+      line: first.line,
+      kind: first.connection,
+      label: `Claim "${subject}" ${first.label}`,
+      entries: [...new Set(entries.map(({ identity }) => identity))],
     });
   }
   return statuses;

@@ -21,17 +21,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Prospective rubric v28 only: test scaffolding and connected CI workflows (rc.5).** A Flutter
   `flutter_test` dependency alone no longer counts as test-runner configuration: v28 credits at
   most one Flutter runner per repository, and only where the manifest's own package holds a
-  readable test with an uncommented, unskipped declaration that asserts on something other than a
-  literal; the manifest and the test are cited. A `conftest.py` that pytest's collection settings
-  show cannot be collected as a test module now leaves both sides of the non-hollow test share
-  instead of counting as a hollow test; it is cited as support. B3 now reports how GitHub Actions
-  workflows connect (`workflow_run` references and local reusable-workflow calls), and whether a
-  recognized publishing job requires the upstream run's success, as evidence only: no B3 score or metric
-  changes, and a reference to a completed workflow is not treated as a passed check. The
-  support-file change can raise A1 above v27; the Flutter change only removes credit. Other
-  rubrics and the v17 default are unchanged. No holdout or calibration ran; see
-  `leaderboard/RUBRIC_CHANGELOG.md`, 2026-12-20 (rc.5).
-
+  readable test with an uncommented, unskipped, directly reachable declaration in `main()` (or an
+  unskipped `group()` within it) that asserts at top level on something other than a literal; the
+  manifest and the test are cited. A `conftest.py` that pytest's collection settings show cannot
+  be collected as a test module (and is not directly named as a pytest file target) now leaves
+  both sides of the non-hollow test share instead of counting as a hollow test; it is cited as
+  support. B3 now reports how GitHub Actions workflows connect (`workflow_run` references and
+  local reusable-workflow calls), and whether a recognized publishing job requires the upstream
+  run's success, as evidence only: no B3 score or metric changes, and a reference to a completed
+  workflow is not treated as a passed check. The support-file change can raise A1 above v27; the
+  Flutter change only removes credit. Other rubrics and the v17 default are unchanged. No holdout
+  or calibration ran; see `leaderboard/RUBRIC_CHANGELOG.md`, 2026-12-20 (rc.5).
+- **Prospective rubric v28 only: A5 evidence-gated claim reconciliation.** Headings, status
+  columns, and status marks now find candidate passages only. A5 reconciliation credit requires a
+  first-party claim and a complete outcome tied to a tracked non-doc, non-CI repository file via a
+  named test, a recorded JSON result with configuration and local-ancestor revision, or an anchored
+  implementation guard for a boundary outcome. Each claim source's validated entries count as one
+  record, deduplicated across copies and translated mirrors by language-neutral entry identity.
+  Every other rubric (v17–v27) and the v17 public default are byte-identical to `main` and to
+  `v0.7.0`. No holdout or calibration ran; see `leaderboard/RUBRIC_CHANGELOG.md`, 2026-12-20.
 - **Prospective rubric v28 only: A3 findings scope.** The informational finding for an
   uncovered runtime Dockerfile remains visible without capping A3. The health-route finding
   requires a production entrypoint named by a supported run configuration. Compose service-level
