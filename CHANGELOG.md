@@ -21,14 +21,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Prospective rubric v28 only: test scaffolding and connected CI workflows (rc.5).** A Flutter
   `flutter_test` dependency alone no longer counts as test-runner configuration: v28 credits at
   most one Flutter runner per repository, and only where the manifest's own package holds a
-  readable test with an uncommented, unskipped declaration that asserts on something other than a
-  literal; the manifest and the test are cited. A `conftest.py` that pytest's collection settings
+  readable test with a supported registered declaration and direct assertion on something other
+  than a literal; the manifest and the test are cited. A `conftest.py` that pytest's collection settings
   show cannot be collected as a test module now leaves both sides of the non-hollow test share
-  instead of counting as a hollow test; it is cited as support. B3 now reports how GitHub Actions
+  instead of counting as a hollow test; it is cited as support. A conftest directly selected by a
+  pytest run is treated as a test module, with skip and hook checks retained. B3 now reports how GitHub Actions
   workflows connect (`workflow_run` references and local reusable-workflow calls), and whether a
   recognized publishing job requires the upstream run's success, as evidence only: no B3 score or metric
   changes, and a reference to a completed workflow is not treated as a passed check. The
-  support-file change can raise A1 above v27; the Flutter change only removes credit. Other
+  support-file and direct-target changes can raise A1 above v27; the Flutter correction only
+  removes existing v28 credit. Other
   rubrics and the v17 default are unchanged. No holdout or calibration ran; see
   `leaderboard/RUBRIC_CHANGELOG.md`, 2026-12-20 (rc.5).
 

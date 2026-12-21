@@ -816,9 +816,11 @@ export const WITAN_RUBRIC_VERSION_V27 = 'witan-rubric-v27-prospective-2026-10-19
 //     nor a template or generated one, whose own package (by path; a nested pubspec.yaml is another
 //     package) holds a tracked, readable (regular, within the content limit, not an LFS pointer)
 //     `test/**/*_test.dart` with a recognised declaration: an uncommented `test(` or `testWidgets(`
-//     call with a literal description and a function literal, no `skip:` other than `false` on it or
-//     an enclosing `group(`, no library `@Skip(`, whose body reads as asserting (readsAsAsserting) and
-//     calls `expect(` on a subject containing a non-literal identifier. Anything else, an ambiguous lexing included,
+//     call registered directly in a supported top-level main or nested group, with a literal
+//     description and function literal, no `skip:` other than `false` on it or an enclosing group,
+//     and no library `@Skip(`. Its body must contain a direct `expect(` on a nonliteral subject,
+//     and read as asserting (readsAsAsserting). Nested assertion scopes, control flow and uncertain
+//     registration are declined. Anything else, an ambiguous lexing included,
 //     earns nothing, including qualified or `.skip` group calls. Parsing refuses inputs beyond
 //     64 nested interpolations or two million
 //     bracket, argument and assertion-scan work units. The manifest and test are cited; a test's existence is not
@@ -827,12 +829,13 @@ export const WITAN_RUBRIC_VERSION_V27 = 'witan-rubric-v27-prospective-2026-10-19
 //     .NET and react-scripts credit is unchanged. This narrows existing v28 item D; qualifying
 //     Flutter tests can still raise v28 over v27 by item D, and item B below can raise it too.
 //   - A1 item B (19 Dec 2026): a conftest.py that the pytest collection analysis establishes as
-//     support (no python_files in force for a run that collects it may match it, and no such run may
-//     read a configuration above the repository's root) leaves both the numerator and the
+//     support (no run directly targets it, no python_files in force for a run that collects it may
+//     match it, and no such run may read configuration above the root) leaves both the numerator and the
 //     denominator of `non_hollow_test_share`; it is cited as support, not as a test, and A1's note
 //     says how many were left out. Where python_files may match it or collection cannot be ruled
-//     out, v27's treatment stands; hook, skip and deselection rules still govern the tests; a
-//     repository of support files alone keeps v27's zero; `test_to_source_ratio` is unchanged. This
+//     out, v27's treatment stands, except a directly targeted conftest is treated as a test module;
+//     hook, skip and deselection rules still govern the tests. A repository of support files alone
+//     keeps v27's zero; `test_to_source_ratio` is unchanged. This
 //     can raise A1, and through it code trust and the composite, above v27.
 //   - B3 item C (19 Dec 2026): a bounded, offline reading of connected GitHub Actions workflows
 //     (`readV28ConnectedWorkflows`): a `workflow_run` name that exactly one inventoried workflow

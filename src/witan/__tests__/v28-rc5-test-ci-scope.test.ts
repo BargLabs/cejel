@@ -175,6 +175,30 @@ describe('item A: Flutter runner-configuration credit needs a real test in its o
 });
 
 describe('bounded Flutter source parsing', () => {
+  it.each([
+    "void registerTests() { test('x', () { expect(value, isTrue); }); }\nvoid main() {}",
+    "void main() { if (false) { test('x', () { expect(value, isTrue); }); } }",
+    "void main() { return; test('x', () { expect(value, isTrue); }); }",
+    "void main() { test('x', () { void neverCalled() { expect(value, isTrue); } }); }",
+    "void main() { test('x', () { if (false) { expect(value, isTrue); } }); }",
+  ])('does not credit unreachable registration or assertion: %s', (sourceText) => {
+    const source = V28_RC5_ITEM_A_FIXTURES.find(({ name }) => name === 'v28rc5a-flutter-one-package-real-test');
+    if (!source) throw new Error('missing Flutter fixture');
+    const dir = makeRepo({ name: 'synthetic-unreachable-flutter', files: {
+      ...source.files, 'test/add_test.dart': sourceText,
+    } });
+    expect(readV28A1Readings(dir, trackedFiles(dir)).runners.filter(({ kind }) => kind === 'flutter')).toEqual([]);
+  });
+
+  it('credits a direct assertion inside a test registered directly from main', () => {
+    const source = V28_RC5_ITEM_A_FIXTURES.find(({ name }) => name === 'v28rc5a-flutter-one-package-real-test');
+    if (!source) throw new Error('missing Flutter fixture');
+    const dir = makeRepo({ name: 'synthetic-direct-flutter', files: {
+      ...source.files, 'test/add_test.dart': "void main() { test('x', () { expect(value, isTrue); }); }\n",
+    } });
+    expect(readV28A1Readings(dir, trackedFiles(dir)).runners.filter(({ kind }) => kind === 'flutter')).toHaveLength(1);
+  });
+
   it('does not borrow a nested package test when its pubspec was withheld from inventory', () => {
     const source = V28_RC5_ITEM_A_FIXTURES.find(({ name }) => name === 'v28rc5a-flutter-one-package-real-test');
     if (!source) throw new Error('missing Flutter fixture');
@@ -198,6 +222,15 @@ describe('bounded Flutter source parsing', () => {
       'test/add_test.dart': `void main() { test('x', () { expect(${subject}, isTrue); }); }\n`,
     } });
     expect(readV28A1Readings(dir, trackedFiles(dir)).runners.filter(({ kind }) => kind === 'flutter')).toEqual([]);
+  });
+
+  it('credits a direct assertion in a group registered from main', () => {
+    const source = V28_RC5_ITEM_A_FIXTURES.find(({ name }) => name === 'v28rc5a-flutter-one-package-real-test');
+    if (!source) throw new Error('missing Flutter fixture');
+    const dir = makeRepo({ name: 'synthetic-direct-group', files: {
+      ...source.files, 'test/add_test.dart': "void main() { group('g', () { test('x', () { expect(value, isTrue); }); }); }\n",
+    } });
+    expect(readV28A1Readings(dir, trackedFiles(dir)).runners.filter(({ kind }) => kind === 'flutter')).toHaveLength(1);
   });
 
   it('declines nested test groups when the parsing work budget is exhausted', () => {
@@ -254,6 +287,44 @@ describe('bounded Flutter source parsing', () => {
 });
 
 describe('item B: a support conftest.py leaves both sides of the non-hollow test share', () => {
+  it.each(['tests/conftest.py', 'tests/conftest.py::test_selected'])('does not omit a conftest explicitly targeted by pytest: %s', (target) => {
+    const dir = makeRepo({ name: 'synthetic-explicit-conftest', files: {
+      'pytest.ini': '[pytest]\n',
+      'tests/conftest.py': 'def test_selected():\n    assert 1 == 1\n',
+      'tests/test_other.py': 'def test_other():\n    assert 2 == 2\n',
+      '.github/workflows/test.yml': `name: CI\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pytest ${target}\n`,
+    } });
+    const a1For = (rubricVersion: string) => scoreRepoWithPublicCejel({
+      repoPath: dir, productSlug: 'synthetic', productDisplayName: 'Synthetic',
+      generatedAt: '2026-12-19T00:00:00.000Z', rubricVersion, ingestPatterns: [], autoDiscoverIngest: false,
+    }).criteria.find(({ id }) => id === 'A1');
+    const before = a1For(WITAN_RUBRIC_VERSION_V27);
+    const after = a1For(WITAN_RUBRIC_VERSION_V28);
+    const beforeShare = before?.metrics?.find(({ name }) => name === 'non_hollow_test_share');
+    const afterShare = after?.metrics?.find(({ name }) => name === 'non_hollow_test_share');
+    expect({ value: beforeShare?.value, max: beforeShare?.max }).toEqual({ value: 1, max: 2 });
+    expect({ value: afterShare?.value, max: afterShare?.max }).toEqual({ value: 2, max: 2 });
+    expect(after?.evidence.some(({ path, label }) => path === 'tests/conftest.py' && CONFTEST_SUPPORT_LABEL.test(label))).toBe(false);
+    expect(after?.evidence.some(({ path, label }) => path === 'tests/conftest.py' && /Detected test file/.test(label))).toBe(true);
+    expect(after?.notes).not.toMatch(/conftest\.py.*runs no test/);
+  });
+
+  it('still rates an explicitly targeted skipped conftest test hollow', () => {
+    const dir = makeRepo({ name: 'synthetic-explicit-skipped-conftest', files: {
+      'pytest.ini': '[pytest]\n',
+      'tests/conftest.py': 'import pytest\n@pytest.mark.skip\ndef test_selected():\n    assert 1 == 1\n',
+      'tests/test_other.py': 'def test_other():\n    assert 2 == 2\n',
+      '.github/workflows/test.yml': 'name: CI\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pytest tests/conftest.py\n',
+    } });
+    const report = scoreRepoWithPublicCejel({ repoPath: dir, productSlug: 'synthetic', productDisplayName: 'Synthetic',
+      generatedAt: '2026-12-19T00:00:00.000Z', rubricVersion: WITAN_RUBRIC_VERSION_V28,
+      ingestPatterns: [], autoDiscoverIngest: false });
+    const a1 = report.criteria.find(({ id }) => id === 'A1');
+    const share = a1?.metrics?.find(({ name }) => name === 'non_hollow_test_share');
+    expect({ value: share?.value, max: share?.max }).toEqual({ value: 1, max: 2 });
+    expect(a1?.evidence.some(({ path, label }) => path === 'tests/conftest.py' && CONFTEST_SUPPORT_LABEL.test(label))).toBe(false);
+  });
+
   const share = (name: string, rubricVersion: string) => {
     const metric = metricOf(name, rubricVersion, 'non_hollow_test_share');
     return { nonHollow: metric?.value, rated: metric?.max };

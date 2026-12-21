@@ -2462,7 +2462,8 @@ function collectA1TestIntegrityEvidence(
   const allTestFiles =
     pytestSettings !== undefined
       ? v17TestFiles.filter(
-          (file) => !PYTEST_CONFTEST_PATTERN.test(file) || pytestSettings.forFile(file).pythonFiles !== undefined,
+          (file) => !PYTEST_CONFTEST_PATTERN.test(file) || pytestSettings.forFile(file).pythonFiles !== undefined ||
+            (useV28OwnReadings && pytestSettings.forFile(file).directlyTargeted === true),
         )
       : v17TestFiles;
   // v27 (#518): a conftest.py hook that skips or deselects every collected test disables the
@@ -3469,7 +3470,9 @@ function v28DartHasNonLiteralSubject(subject: string): boolean {
  * name is not a member access or part of a longer name, and which is not a function definition (the
  * preceding token is the file start, `{`, `}`, `;`, `(`, `,` or `=>`), with a string-literal
  * description, then a function literal (`() {...}`, `(tester) async {...}` or `() => ...`), then
- * only named arguments; its body must read as asserting under the share's own reading
+ * only named arguments. It must register in a supported main/group scope without an earlier exit;
+ * nested assertion scopes and control flow are declined. Its body must read as asserting under
+ * the share's own reading
  * (readsAsAsserting) and call `expect(` with a subject that is not a literal. Not credited: a
  * declaration with `skip:` set to anything but `false`, one inside a `group(` so skipped, every
  * declaration in a file with a library-level `@Skip(` annotation, and any form not listed. Where the
@@ -3517,15 +3520,46 @@ function v28DartAssertingTestLine(contents: string): number | undefined {
     const args = v28TopLevelArguments(code, open + 1, close, budget);
     return budget.remaining < 0 ? undefined : { open, close, args };
   };
+  // Only declarations directly inside a top-level main or a directly nested supported group
+  // are credited. Other scopes (conditionals, loops, helpers) may never register a test.
+  const mainScopes = new Set<number>();
+  for (const match of code.matchAll(/(?<![\w$.])void\s+main\s*\(\s*\)\s*(?:async\s*)?\{/g)) {
+    mainScopes.add((match.index ?? 0) + match[0].length - 1);
+  }
+  const groupScopes = new Set<number>();
   const skippedGroups: [number, number][] = [];
   for (const group of calls('group')) {
     const read = callArgs(group);
     if (read === undefined) return undefined;
     if (v28DartSkips(read.args)) skippedGroups.push([read.open, read.close]);
+    if (!precededByStatement(group.index ?? 0)) continue;
+    const callback = read.args[1];
+    if (callback === undefined) continue;
+    const literal = /^\s*\(\s*\)\s*\{/.exec(callback.text);
+    if (literal !== null) groupScopes.add(callback.at + literal[0].length - 1);
   }
+  const supportedRegistrationScope = (index: number): boolean => {
+    const stack: number[] = [];
+    for (let at = 0; at < index; at += 1) {
+      if (--budget.remaining < 0) return false;
+      if (code[at] === '{') stack.push(at);
+      else if (code[at] === '}') {
+        if (stack.length === 0) return false;
+        stack.pop();
+      }
+    }
+    if (stack.length === 0 || !mainScopes.has(stack[0] as number) ||
+        !stack.slice(1).every((open) => groupScopes.has(open))) return false;
+    // Earlier exits make reaching the declaration uncertain; do not infer registration.
+    for (const open of stack) {
+      budget.remaining -= index - open;
+      if (budget.remaining < 0 || /\b(?:return|throw|break|continue)\b/.test(code.slice(open + 1, index))) return false;
+    }
+    return true;
+  };
   for (const declaration of calls('test|testWidgets')) {
     const index = declaration.index ?? 0;
-    if (!precededByStatement(index)) continue;
+    if (!precededByStatement(index) || !supportedRegistrationScope(index)) continue;
     let inSkippedGroup = false;
     for (const [open, close] of skippedGroups) {
       if (--budget.remaining < 0) return undefined;
@@ -3550,12 +3584,22 @@ function v28DartAssertingTestLine(contents: string): number | undefined {
     } else {
       body = callback.text.slice(literal[0].length);
     }
+    // A nested scope, callback or control-flow branch can hide the assertion. These forms are
+    // unsupported, so do not treat an arbitrary lexical occurrence as an executed assertion.
+    if (/[{}?]|=>|&&|\|\||\b(?:if|for|while|do|switch|try|catch|return|throw|break|continue)\b/.test(body)) continue;
     // The assertion check and expect search each scan the body; charge them too.
     budget.remaining -= body.length * 2;
     if (budget.remaining < 0) return undefined;
     if (!readsAsAsserting(body, () => maskCommentsAndStrings(body))) continue;
     const subjects = [...body.matchAll(/(?<![\w$.])expect\s*\(/g)].flatMap((call) => {
-      const open = (call.index ?? 0) + call[0].length - 1;
+      const index = call.index ?? 0;
+      let before = index - 1;
+      while (before >= 0 && /\s/.test(body[before] as string)) {
+        if (--budget.remaining < 0) return [];
+        before -= 1;
+      }
+      if (before >= 0 && body[before] !== ';') return [];
+      const open = index + call[0].length - 1;
       const close = v28ClosingBracket(body, open, budget);
       if (close === -1) return [];
       const [subject] = v28TopLevelArguments(body, open + 1, close, budget);
@@ -17596,14 +17640,14 @@ interface RunWideSkipOptions {
 
 /**
  * rc.5 item B: true for a conftest.py the pytest collection analysis positively establishes as
- * support, never a collected test module: no python_files setting in force for a run that collects
- * it may match it, and every such run finds its configuration in the repository (none may read one
- * above the root, where python_files could be set unseen). Anything else keeps v27's treatment.
+ * support, never a collected test module: no run explicitly targets it, no python_files setting
+ * in force for a run that collects it may match it, and every such run finds its configuration
+ * in the repository. Anything else keeps v27's treatment.
  */
 function v28IsEstablishedSupportConftest(file: string, settings: PytestCollectionSettings): boolean {
   if (!PYTEST_CONFTEST_PATTERN.test(file)) return false;
   const forFile = settings.forFile(file);
-  return forFile.pythonFiles === undefined && forFile.configAboveRoot !== true;
+  return forFile.pythonFiles === undefined && forFile.configAboveRoot !== true && forFile.directlyTargeted !== true;
 }
 
 /** A v27 A1 rule that was not applied, and why, as A1's note says it. */
@@ -17765,7 +17809,8 @@ function readWithheldA1Rules(
  */
 function readRunWideRule(file: string, contents: string, options: RunWideSkipOptions): string | undefined {
   const settings = options.pytestSettings.forFile(file);
-  if (settings.pythonFiles === undefined && PYTEST_CONFTEST_PATTERN.test(file)) return 'conftest';
+  if (settings.pythonFiles === undefined && PYTEST_CONFTEST_PATTERN.test(file) &&
+      !(options.omitEstablishedSupportConftest === true && settings.directlyTargeted === true)) return 'conftest';
   const hook = options.disabledByRunWideSkip(file);
   if (hook !== undefined) return `run-wide skip: hook in ${hook.path}`;
   if (settings.disablesSkipping === undefined && hasUnconditionalPytestModuleSkip(file, contents)) {
@@ -17840,6 +17885,8 @@ interface PytestFileSettings {
   readonly hookNotLoaded: (hookPath: string, scope: string) => PytestReason | undefined;
   /** item C: a run that collects the file finds no configuration file in the repository, so may read one above its root. */
   readonly configAboveRoot?: boolean;
+  /** A pytest command explicitly names this file, bypassing filename discovery patterns. */
+  readonly directlyTargeted?: boolean;
 }
 
 interface PytestCollectionSettings {
@@ -18382,6 +18429,7 @@ function readPytestCollectionSettings(repoPath: string, repoFiles: readonly stri
           return undefined;
         },
         ...(collecting.some((run) => run.configAboveRoot) ? { configAboveRoot: true } : {}),
+        ...(collecting.some((run) => run.directlyTargets?.(file)) ? { directlyTargeted: true } : {}),
       };
       cache.set(file, settings);
       return settings;
@@ -18400,6 +18448,7 @@ function firstDefined<K extends string>(
 /** A pytest run as pytest would set it up. */
 interface ResolvedPytestRun {
   readonly collects: (file: string) => boolean;
+  readonly directlyTargets?: (file: string) => boolean;
   readonly pythonFiles?: PytestSettingSource;
   readonly testNames?: PytestSettingSource;
   readonly disablesSkipping?: PytestSettingSource;
@@ -18734,6 +18783,7 @@ function resolvePytestRun(invocation: PytestInvocation, repo: PytestRepositoryVi
   }
   return {
     collects: (file) => targets.some((target) => isAtOrBelow(file, target)) && !ignores.some((ignored) => isAtOrBelow(file, ignored)),
+    directlyTargets: (file) => paths.includes(file),
     ...(pythonFiles === undefined ? {} : { pythonFiles }),
     ...(testNames === undefined ? {} : { testNames }),
     ...(disablesSkipping === undefined ? {} : { disablesSkipping }),

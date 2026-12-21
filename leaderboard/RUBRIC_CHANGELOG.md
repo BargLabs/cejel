@@ -22,7 +22,7 @@ repository is not a standard, it is a rumor with a number attached — see this 
 README, "The public leaderboard: what we redact, what we exclude, and where we were wrong"
 section, which this changelog continues.
 
-## 2026-12-20 (rc.5) — prospective v28 only: Flutter credit needs a real test, a support conftest.py leaves the non-hollow share, B3 reports connected workflows; v17-v27 unchanged; v28 can rise above v27 by the support-file item; no published score moved
+## 2026-12-20 (rc.5) — prospective v28 only: Flutter credit needs a real test, a support conftest.py leaves the non-hollow share, B3 reports connected workflows; v17-v27 unchanged; v28 can rise above v27 by support-file and direct-target readings; no published score moved
 
 **Status.** Prospective, v28 only (goal_cejel_v28_rc5_test_ci_scope_2026-12-19; the operator
 directed v28-only corrections with v27 unchanged). No holdout or calibration ran, and this entry
@@ -39,11 +39,11 @@ public default stays v17.
   `test/**/*_test.dart`. Readable means a regular file within the content limit that is not a Git
   LFS pointer. That file must hold a recognised declaration:
   - an uncommented `test(` or `testWidgets(` call with a literal description and a function
-    literal;
+    literal, registered directly in a supported top-level `main` or nested `group` scope;
   - no `skip:` other than `false` on the call or on an enclosing `group(`, and no library-level
     `@Skip(`;
-  - a body that reads as asserting under the share's own reading and calls `expect(` on a subject
-    that is not a literal.
+  - a body with a direct `expect(` on a nonliteral subject that reads as asserting under the
+    share's own reading. Nested assertion scopes and control flow are not credited.
 
   Anything else earns nothing: a skipped, commented-out or scaffold-only test, an unreadable file,
   qualified or `.skip` group calls, or any form the bounded lexer cannot place. Parsing refuses
@@ -55,15 +55,18 @@ public default stays v17.
   unchanged. Item A narrows existing v28 item D; a qualifying Flutter test can still raise v28
   above v27 by item D. Item B can also raise it.
 - **Item B (A1).** A conftest.py that the pytest collection analysis establishes as support leaves
-  both the numerator and the denominator of `non_hollow_test_share`. Established means two things:
-  no `python_files` in force for a run that collects it may match it, and no such run may read a
-  configuration above the repository root. Such a file is cited as support, not as a test, and A1's
+  both the numerator and the denominator of `non_hollow_test_share`. Established means no run
+  directly targets the file, no `python_files` in force for a run that collects it may match it,
+  and no such run may read a configuration above the repository root. Such a file is cited as support, not as a test, and A1's
   note says how many were left out. Where `python_files` may match it, or collection cannot be ruled
-  out, v27's treatment stands. Hook, skip and deselection rules still govern the tests. A
+  out, v27's treatment stands, except that v28 treats a directly targeted conftest as a test
+  module and applies the same skip and hook safeguards to it. Hook, skip and deselection rules
+  still govern the tests. A
   repository of support files alone keeps v27's zero. `test_to_source_ratio` is unchanged, and A1's
   note says it still counts these files as test surface and that neither metric counts executed
   tests. A genuinely hollow or skipped test stays hollow. **This raises v28 above v27** where v27
-  rated an asserting support conftest.py hollow; every synthetic fixture that rises is listed below.
+  rated an asserting support conftest.py hollow; synthetic rises from that correction are listed
+  below. An explicitly targeted asserting conftest can also rise, as the review example records.
 - **Item C (B3, evidence only).** `readV28ConnectedWorkflows` is a bounded (64 workflows, 128 reusable-workflow traversals, 8
   pointers), offline reading of the repository's own GitHub Actions workflows. It resolves a
   `workflow_run` name that exactly one inventoried workflow carries, and a local
@@ -86,6 +89,38 @@ public default stays v17.
   restores cached artifacts or it was dispatched by hand. Where B3 abstains on a Git LFS pointer,
   the abstention is v27's and the reading adds nothing. Not read: a monorepo root's workflows,
   remote reusable workflows, and job conditions inherited through `needs:`.
+
+### rc.5 review corrections — 2026-12-20
+
+The Flutter reader no longer credits declarations in unsupported or unreachable registration
+scopes, or assertions in nested callbacks or unsupported control flow. Direct assertions in a
+supported `main` or `group` remain eligible. A directly selected `conftest.py`, including a node
+selection, is a pytest test module even when the filename discovery pattern does not match. The
+v28 reading cites it as a test and applies the existing hook and skip safeguards. In a synthetic
+repository with an asserting direct target and one other asserting test, the non-hollow share is
+1/2 under v27 and 2/2 under corrected v28, and A1 is 2.0 and 2.3 respectively. A skipped direct
+target remains hollow. These are prospective v28 changes; v27 and the default stay unchanged.
+
+The measurement immediately below records the implementation before these review corrections.
+The unchanged driver was rerun over the same 1,401 synthetic and 32 behaviour fixtures, in
+four disjoint passes with zero errors, against the recorded main and v0.7.0 baseline outputs.
+For each baseline, all 15,400 comparable v17–v27 synthetic report hashes (1,400 fixtures × 11
+versions) and all 352 behaviour hashes (32 × 11) matched. The same symlink-dependent fixture was
+excluded. The corrected v28 report hashes match the preceding rc.5 run for all 1,400 comparable
+synthetic and 32 behaviour fixtures, so its 19 scored/status changes, 305 changed synthetic reports,
+zero changed behaviour reports and zero B3 scoring-surface changes remain as recorded below.
+The direct-target example above is an additional synthetic regression outside that 1,401-fixture
+inventory. The full suite passed 8,922 tests (19 skipped), including the behaviour fingerprint,
+without a pin change.
+
+The corrected working tree's measured SHA-256 values for `src/witan/repo-signals.ts`,
+`src/witan/rubric-version.ts`, `src/witan/scoring.ts`, and the rc.5 fixture file are respectively
+`5548af72f196a55b43573b1b6fd0b42692ff79ce433dd0a048e95946a1d0dd01`,
+`26593ecd02c6d8666fae663b4b8fb3fb07712ce9edd282d1409e72e52ac6de31`,
+`839f5da66dd1d2bb89fbe8745dfe5052969389e0d68cf52d44a49ca6d73a181c`, and
+`beead52feb4417701c168beba6ca0f7d91fc5f13300d23c241c47552879369bc`.
+The driver reports the recovery branch's parent commit because the corrections were uncommitted
+at measurement time; the hashes identify the files actually measured.
 
 ### rc.5 synthetic measurement — 2026-12-20
 
