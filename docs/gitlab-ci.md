@@ -33,7 +33,7 @@ to a release tag, never a branch:
 
 ```yaml
 include:
-  - remote: 'https://raw.githubusercontent.com/BargLabs/cejel/v0.7.0/ci/gitlab/cejel.gitlab-ci.yml'
+  - remote: 'https://raw.githubusercontent.com/BargLabs/cejel/v0.7.1-rc.1/ci/gitlab/cejel.gitlab-ci.yml'
 ```
 
 The job is named `cejel`, runs in the `test` stage on `node:22`, and:

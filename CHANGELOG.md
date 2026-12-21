@@ -16,6 +16,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.1-rc.1]
+
 ### Changed
 
 - **Prospective rubric v28 only: test scaffolding and connected CI workflows (rc.5).** A Flutter
