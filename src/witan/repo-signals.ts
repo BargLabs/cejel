@@ -2353,6 +2353,7 @@ function collectRepoSignals(
       inventoryAbsenceContext,
       useV26SettlingEvidence,
       useV28OwnReadings,
+      scanLimitations,
     ),
   );
   const b1Signal = buildNotApplicableSignal(
@@ -6936,6 +6937,7 @@ function collectA5ClaimRealityEvidence(
   inventoryAbsenceContext: InventoryAbsenceContext = LEGACY_INVENTORY_ABSENCE_CONTEXT,
   useV26SettlingEvidence = false,
   useV28OwnReadings = false,
+  scanLimitations: Set<string> = new Set(),
 ): WitanCriterionSignalPayload | null {
   // A5's three metrics are file-count proxies over repoFiles, and a file Cejel withheld from that
   // list under its own content ceiling never reaches any of the filters below: the count simply
@@ -7093,7 +7095,7 @@ function collectA5ClaimRealityEvidence(
   // every other rubric, which therefore reads A5 exactly as before.
   const claimStatuses = useV28OwnReadings
     ? withContentReadSignal('A5', 'reconciliation_artifact_depth', () =>
-        readV28A5ClaimStatus(repoPath, repoFiles),
+        readV28A5ClaimStatus(repoPath, repoFiles, scanLimitations),
       )
     : [];
   for (const status of claimStatuses) {
@@ -25240,6 +25242,7 @@ interface V28A5Context {
   readonly files: ReadonlySet<string>;
   readonly texts: Map<string, string | undefined>;
   readonly ancestors: Map<string, boolean>;
+  readonly scanLimitations: Set<string>;
   names: ReadonlySet<string>;
 }
 
@@ -25462,22 +25465,22 @@ function v28A5NameForms(name: string): string[] {
  */
 function readV28A5ProjectNames(context: V28A5Context): Set<string> {
   const declared: string[] = [];
-  const read = (file: string) => (context.files.has(file) ? readV28A5File(context, file) : undefined);
-  const packageJson = parseJsonObject(read('package.json') ?? '');
+  const readManifest = (file: string) => (context.files.has(file) ? readV28A5File(context, file) : undefined);
+  const packageJson = parseJsonObject(readManifest('package.json') ?? '');
   if (packageJson) {
     if (typeof packageJson.name === 'string') declared.push(packageJson.name);
     if (isRecord(packageJson.bin)) declared.push(...Object.keys(packageJson.bin));
   }
-  for (const table of v28A5TomlTables(read('pyproject.toml') ?? '')) {
+  for (const table of v28A5TomlTables(readManifest('pyproject.toml') ?? '')) {
     if (table.name === 'project' && !table.array) declared.push(table.values.get('name') ?? '');
     if (table.name === 'project.scripts' && !table.array) declared.push(...table.values.keys());
   }
-  for (const table of v28A5TomlTables(read('Cargo.toml') ?? '')) {
+  for (const table of v28A5TomlTables(readManifest('Cargo.toml') ?? '')) {
     if ((table.name === 'package' && !table.array) || (table.name === 'bin' && table.array)) {
       declared.push(table.values.get('name') ?? '');
     }
   }
-  for (const line of (read('go.mod') ?? '').split(/\r?\n/)) {
+  for (const line of (readManifest('go.mod') ?? '').split(/\r?\n/)) {
     const modulePath = /^module[ \t]+"?([^\s"]+)"?/.exec(line.trim())?.[1];
     if (modulePath === undefined) continue;
     declared.push(modulePath.split('/').pop() ?? '');
@@ -25681,6 +25684,14 @@ function isV28A5AncestorRevision(context: V28A5Context, revision: string): boole
   const cached = context.ancestors.get(revision);
   if (cached !== undefined) return cached;
   const result = execGit(['merge-base', '--is-ancestor', revision, 'HEAD'], { cwd: context.repoPath });
+  if (!result.ok) {
+    const normalNo = result.reason === 'exec_failed' && (result.exitCode === 1 || result.exitCode === 128);
+    if (!normalNo && !isExpectedGitAbsence(result)) {
+      context.scanLimitations.add(
+        `${describeGitFailure(result.reason, 'v28 A5 result-revision ancestry check')} Cejel withheld v28 A5 recorded-result credit for revisions whose ancestry could not be checked.`,
+      );
+    }
+  }
   context.ancestors.set(revision, result.ok);
   return result.ok;
 }
@@ -26115,7 +26126,11 @@ function readV28A5Entries(context: V28A5Context, claimSource: string, contents: 
  * reconciliation artifact is counted as before, by findClaimRealityReconciliationArtifacts, and is
  * never read here.
  */
-export function readV28A5ClaimStatus(repoPath: string, repoFiles: readonly string[]): V28A5ClaimStatus[] {
+export function readV28A5ClaimStatus(
+  repoPath: string,
+  repoFiles: readonly string[],
+  scanLimitations: Set<string> = new Set(),
+): V28A5ClaimStatus[] {
   const sources: { path: string; contents: string }[] = [];
   for (const file of findClaimSourceFiles(repoFiles)) {
     if (isClaimRealityReconciliationPath(file)) continue;
@@ -26131,6 +26146,7 @@ export function readV28A5ClaimStatus(repoPath: string, repoFiles: readonly strin
     files: new Set(repoFiles),
     texts: new Map(),
     ancestors: new Map(),
+    scanLimitations,
     names: new Set(),
   };
   context.names = readV28A5ProjectNames(context);
