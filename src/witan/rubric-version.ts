@@ -767,12 +767,21 @@ export const WITAN_RUBRIC_VERSION_V27 = 'witan-rubric-v27-prospective-2026-10-19
 // that does is counted, with its item, in leaderboard/RUBRIC_CHANGELOG.md and pinned in
 // src/witan/__tests__/v28-a1-readings.test.ts and v28-a3-a2-readings.test.ts, whose no-rise tests
 // fail on any other rise, the not-applicable exit included.
-// On 21 Nov 2026 (operator ruling 50; goal_cejel_v28_a5_claim_status_reading_2026-11-20) v28 also
-// reads A5, through `readV28A5ClaimStatus`: a claim source with a limitations, known-issues or
-// status section that has content under it, or a table that states status, reconciles its claims,
-// so A5 makes no claim-reconciliation finding, cites the section or table at its line and counts
-// that source in reconciliation_artifact_depth; this is the third way v28 may score above v27,
-// on A5 and the scores A5 feeds only, and each fixture that does is named with it.
+// A5 (20 Dec 2026): goal_cejel_v28_a5_claim_status_tightening_2026-12-09 (operator rulings of 9 Dec)
+// narrows v28's A5 claim-status reading (`readV28A5ClaimStatus`). Headings, status columns and tick
+// marks only find candidate passages; a candidate earns credit only where it ties a first-party
+// claim (a `Claim | Outcome | Evidence` table, a table column headed by a root manifest name or
+// declared bin/script alias or corroborated README heading, or a prose sentence) and a complete
+// outcome to a tracked non-doc, non-CI repository file through one of three connections:
+// a named test (pytest node id, `#L<n>` test definition, or `#<name>` test function whose name holds
+// every word of a subject of at most four words), a recorded result (a JSON entry with a measurement
+// or pass/fail field, a configuration field and a revision that is HEAD or an ancestor of it), or
+// an implementation guard (an anchored enforcing statement for a boundary outcome whose string literal
+// holds every word of the subject). Each claim source's validated entries form one record, cited at
+// its first entry; mirrors and copies count only where they add an entry identity no counted record
+// carries. At least one counted record withdraws the claim-reconciliation finding and counts toward
+// reconciliation_artifact_depth beside Cejel-format artifacts (the third way v28 may score above v27,
+// on A5 and the scores A5 feeds only); it only narrows the first A5 reading, so it never raises v28.
 // The third v28 card (goal_cejel_v28_a2_pem_context_and_lfs_2026-12-09, operator rulings of 8 and
 // 9 Dec) adds two A2 readings, each gated on `usesV28OwnReadings`:
 //   - A2 item E (16 Dec 2026): a PEM private key item C finds, in the current tree or in history, at

@@ -182,8 +182,15 @@ describe('v28 declared scope', () => {
     expect(block).toContain(
       'may score above v27 only\n// by items B to D of the A1 readings, by A2 item C and by the A5 reading below',
     );
-    expect(block).toContain('On 21 Nov 2026 (operator ruling 50');
+    // goal_cejel_v28_a5_claim_status_tightening_2026-12-09 (item F): the A5 reading's sentence is
+    // replaced by a dated one that names the three connections and says it only narrows.
+    expect(block).not.toContain('On 21 Nov 2026 (operator ruling 50');
+    expect(block.split('// A5 (20 Dec 2026): ').length - 1).toBe(1);
     expect(block).toContain('readV28A5ClaimStatus');
+    for (const connection of ['a named test', 'a recorded result', 'an implementation guard']) {
+      expect(block).toContain(connection);
+    }
+    expect(block).toContain('it only narrows the first A5 reading, so it never raises v28');
     expect(block).toContain('the third way v28 may score above v27');
     // goal_cejel_v28_a2_pem_context_and_lfs_2026-12-09: A2 item E narrows item C and never raises v28;
     // A2 item F was withdrawn after review.
