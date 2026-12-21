@@ -14,7 +14,7 @@ export interface V28A5Pin {
     readonly status: string;
     readonly findings: readonly { readonly severity: string; readonly summary: string }[];
     readonly metrics: readonly { readonly name: string; readonly value: number }[];
-    readonly evidence: readonly { readonly path: string; readonly line?: number; readonly label: string }[];
+    readonly evidence: readonly { readonly path?: string; readonly line?: number | null; readonly label: string }[];
   };
 }
 

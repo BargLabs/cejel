@@ -185,7 +185,7 @@ describe('v28 declared scope', () => {
     // goal_cejel_v28_a5_claim_status_tightening_2026-12-09 (item F): the A5 reading's sentence is
     // replaced by a dated one that names the three connections and says it only narrows.
     expect(block).not.toContain('On 21 Nov 2026 (operator ruling 50');
-    expect(block.split('// A5 (19 Dec 2026): ').length - 1).toBe(1);
+    expect(block.split('// A5 (20 Dec 2026): ').length - 1).toBe(1);
     expect(block).toContain('readV28A5ClaimStatus');
     for (const connection of ['a named test', 'a recorded result', 'an implementation guard']) {
       expect(block).toContain(connection);
