@@ -2364,7 +2364,7 @@ function collectRepoSignals(
     collectB2PrTraceEvidence(repoPath, repoFiles, useV27FalseAssuranceClosure, historyDepth),
   );
   const b3Signal = collectCriterion('B3', () =>
-    collectB3CiDisciplineEvidence(repoPath, repoFiles, mono, useV27FalseAssuranceClosure),
+    collectB3CiDisciplineEvidence(repoPath, repoFiles, mono, useV27FalseAssuranceClosure, useV28OwnReadings),
   );
   // B4 measures generic audit-trail hygiene (CHANGELOG/SECURITY/AUDIT/STATUS + docs
   // runbooks/incident/security notes) via collectB4AuditEvidence — this is NOT
@@ -2674,6 +2674,11 @@ function collectA1TestIntegrityEvidence(
     evidence.push(
       withoutContentReadAttribution(() => evidenceForRelativeAtLine(repoPath, runner.path, 'test_run', runner.label, runner.line)),
     );
+    // rc.5 item A: a Flutter runner's credit rests on a test declaration, cited at its line too.
+    const test = runner.test;
+    if (test !== undefined) {
+      evidence.push(withoutContentReadAttribution(() => evidenceForRelativeAtLine(repoPath, test.path, 'test_run', test.label, test.line)));
+    }
   }
   if (
     packageJson &&
@@ -2876,6 +2881,8 @@ function collectA1TestIntegrityEvidence(
               return undefined;
             },
             pytestSettings,
+            // v28 only (rc.5 item B).
+            ...(useV28OwnReadings ? { omitEstablishedSupportConftest: true } : {}),
           }
         : undefined,
     ),
@@ -2917,6 +2924,14 @@ function collectA1TestIntegrityEvidence(
     );
   }
   evidence.push(...ratedHollowPointers);
+  // v28 only (rc.5 item B): each support conftest.py the share leaves out keeps its support
+  // evidence, never cited as a test. Where conftest.py files are the only test-shaped files they are
+  // cited as support above already.
+  if (allTestFiles.length > 0) {
+    for (const file of nonHollowShare.omittedSupport.slice(0, A1_NOTE_EVIDENCE_LIMIT)) {
+      evidence.push(evidenceForRelative(repoPath, file, 'test_run', V28_SUPPORT_CONFTEST_LABEL));
+    }
+  }
   // v27 (goal_cejel_v27_a1_restore_proof_and_hookwrapper_2026-11-02, item E): each hook the note
   // names (not read, putting the items back, or rebinding them) is cited at its `def`, in the
   // note's order, so its path is exact. goal_cejel_v27_a1_pytest_runs_and_config_2026-11-02, item
@@ -3048,6 +3063,7 @@ function collectA1TestIntegrityEvidence(
           ? a1ConftestSurfaceSentence(v17TestFiles.length)
           : '',
         configAboveRoot ? A1_CONFIG_ABOVE_ROOT_SENTENCE : '',
+        allTestFiles.length > 0 ? v28SupportConftestSentence(nonHollowShare.omittedSupport.length) : '',
       ]
         .filter((sentence) => sentence !== '')
         .join(' '),
@@ -3079,6 +3095,8 @@ export interface V28A1Runner extends V28A1Pointer {
   readonly countsAs: 'configuration' | 'test-command';
   /** For a react-scripts runner, the package.json script that runs it. */
   readonly scriptName?: string;
+  /** rc.5 item A: for a Flutter runner, the test declaration that earns it the credit, at its line. */
+  readonly test?: V28A1Pointer;
 }
 
 export interface V28A1Readings {
@@ -3204,9 +3222,488 @@ function v28PytestConfigSection(file: string): ((header: string) => boolean) | u
   return undefined;
 }
 
-/** Item D: the .NET, Flutter and react-scripts runners, each at the line that establishes it. */
-function readV28Runners(repoPath: string, files: readonly string[]): V28A1Runner[] {
+// rc.5 item B (goal_cejel_v28_rc5_test_ci_scope_2026-12-19): how A1 cites, and its note names, a
+// support conftest.py the non-hollow share leaves out under v28.
+const V28_SUPPORT_CONFTEST_LABEL = 'pytest support file (conftest.py), omitted from the non-hollow test share; not a test file';
+
+/** A1's note sentence for `count` omitted support files; empty for none. */
+function v28SupportConftestSentence(count: number): string {
+  if (count === 0) return '';
+  const one = count === 1;
+  return `${count} pytest support file${one ? '' : 's'} (conftest.py) ${one ? 'is' : 'are'} omitted from the non-hollow test share, because no pytest run Cejel reads can collect ${one ? 'it' : 'them'} as a test module; test_to_source_ratio still counts ${one ? 'it' : 'them'} as test surface, and neither metric counts executed tests.`;
+}
+
+// ---- rc.5 item A (goal_cejel_v28_rc5_test_ci_scope_2026-12-19): Flutter credit needs a real test --
+//
+// v28's item D read every `flutter_test` dev dependency as runner configuration, once per manifest.
+// Under rc.5 a manifest earns the one Flutter credit a repository may have only where its own
+// package holds a readable test the reader below recognises. The existence of a test is not
+// evidence that it ran or passed; the credit is runner configuration, as item D's other runners'.
+
+/** At most this many manifests, and this many test files per manifest, are read; past it, no credit. */
+const V28_FLUTTER_MANIFEST_LIMIT = 20;
+const V28_FLUTTER_TEST_FILE_LIMIT = 50;
+/** A Dart test file longer than this is not parsed: no credit, rather than a partial reading. */
+const V28_DART_TEST_MAX_CHARS = 256 * 1024;
+/** Template and generated directories, beside what v28SourcePath and isV28NonProductionPath leave out. */
+const V28_FLUTTER_TEMPLATE_OR_GENERATED_DIRECTORY_PATTERN = /(^|\/)(?:templates?|generated|gen|__generated__|\.dart_tool)\//i;
+const V28_FLUTTER_TEST_LABEL =
+  'Flutter test declaration with an assertion (static reading: not evidence that it ran or passed)';
+
+/**
+ * True for a pubspec.yaml that may earn Flutter credit: not beneath a test, example, demo, fixture,
+ * sample, mock, vendored or CI directory (isV28NonProductionPath, the named predicate), nor a
+ * template or generated one (matched here explicitly), nor a generated, vendored or cache path
+ * (v28SourcePath, which the caller has already applied).
+ */
+function v28FlutterManifestEligible(file: string): boolean {
+  return v28SourcePath(file) && !isV28NonProductionPath(file) && !V28_FLUTTER_TEMPLATE_OR_GENERATED_DIRECTORY_PATTERN.test(file);
+}
+
+/**
+ * The file's lines where it is a readable regular file: not a symlink or other non-regular entry,
+ * not over the content limit, not empty and not a Git LFS pointer. Undefined otherwise, so nothing
+ * read from it can earn credit. Read attributed to no criterion (readV28A1Readings's scope).
+ */
+function v28ReadableFileLines(repoPath: string, file: string): string[] | undefined {
+  const text = readRepoText(join(repoPath, file), 'utf8');
+  if (text === '' || isGitLfsPointerText(text)) return undefined;
+  return text.replace(/\r\n?/g, '\n').split('\n');
+}
+
+/**
+ * True when a pubspec.yaml sits in a directory below `packageDir` that holds `file`: the file then
+ * belongs to that nested package, by path, and its manifest's package may not borrow it.
+ */
+function v28CrossesPackageBoundary(file: string, packageDir: string, manifests: ReadonlySet<string>): boolean {
+  let directory = packageDir;
+  for (const segment of file.slice(packageDir.length).split('/').slice(0, -1)) {
+    directory = `${directory}${segment}/`;
+    if (manifests.has(`${directory}pubspec.yaml`)) return true;
+  }
+  return false;
+}
+
+/**
+ * The first tracked `test/**\/*_test.dart` beneath `manifest`'s own package directory, not inside a
+ * nested package, readable (v28ReadableFileLines), in which v28DartAssertingTestLine finds a
+ * declaration, at that declaration's line. Undefined where none is found within the limits.
+ */
+function v28FlutterRunnerTest(repoPath: string, manifest: string, repoFiles: readonly string[]): V28A1Pointer | undefined {
+  const packageDir = manifest.includes('/') ? manifest.slice(0, manifest.lastIndexOf('/') + 1) : '';
+  // A withheld nested manifest still establishes a package boundary by path.
+  const manifests = new Set([...repoFiles, ...withheldRepoPaths().map(({ path }) => path)].filter((file) => /(^|\/)pubspec\.yaml$/.test(file)));
+  const testRoot = `${packageDir}test/`;
+  let read = 0;
+  for (const file of repoFiles) {
+    if (!file.startsWith(testRoot) || !file.endsWith('_test.dart')) continue;
+    if (!v28SourcePath(file) || v28CrossesPackageBoundary(file, packageDir, manifests)) continue;
+    if (read >= V28_FLUTTER_TEST_FILE_LIMIT) return undefined;
+    read += 1;
+    const lines = v28ReadableFileLines(repoPath, file);
+    if (lines === undefined) continue;
+    const text = lines.join('\n');
+    if (text.length > V28_DART_TEST_MAX_CHARS) continue;
+    const line = v28DartAssertingTestLine(text);
+    if (line !== undefined) return { path: file, line, label: V28_FLUTTER_TEST_LABEL };
+  }
+  return undefined;
+}
+
+/**
+ * Dart source with every comment (`//`, `///`, nested `/* *\/`) and every string literal (`'`, `"`,
+ * `'''`, `"""`, each optionally raw with `r`, with `${...}` interpolations followed) blanked to
+ * spaces, line breaks kept, so offsets and lines are the source's. Undefined where the lexing is
+ * not certain: an unterminated comment, string or interpolation, or a single-quoted string that
+ * runs past its line. Linear in the text.
+ */
+function v28MaskDart(contents: string): string | undefined {
+  const out = contents.split('');
+  const n = contents.length;
+  const blank = (from: number, to: number) => {
+    for (let at = from; at < to; at += 1) if (out[at] !== '\n') out[at] = ' ';
+  };
+  const isIdentifier = (character: string | undefined) => character !== undefined && /[A-Za-z0-9_$]/.test(character);
+  let interpolationDepth = 0;
+  let scanString: (start: number) => number | undefined = () => undefined;
+  // Code from `start`; with `closer`, up to the `}` that closes an interpolation, returning its index.
+  const scanCode = (start: number, closer: boolean): number | undefined => {
+    let depth = 0;
+    let at = start;
+    while (at < n) {
+      const character = contents[at];
+      const next = contents[at + 1];
+      if (character === '/' && next === '/') {
+        const end = contents.indexOf('\n', at);
+        const stop = end === -1 ? n : end;
+        blank(at, stop);
+        at = stop;
+        continue;
+      }
+      if (character === '/' && next === '*') {
+        let nesting = 1;
+        let end = at + 2;
+        while (end < n && nesting > 0) {
+          if (contents.startsWith('/*', end)) {
+            nesting += 1;
+            end += 2;
+          } else if (contents.startsWith('*/', end)) {
+            nesting -= 1;
+            end += 2;
+          } else end += 1;
+        }
+        if (nesting > 0) return undefined;
+        blank(at, end);
+        at = end;
+        continue;
+      }
+      const raw = character === 'r' && (next === "'" || next === '"') && !isIdentifier(contents[at - 1]);
+      if (character === "'" || character === '"' || raw) {
+        const end = scanString(at);
+        if (end === undefined) return undefined;
+        at = end;
+        continue;
+      }
+      if (closer && character === '{') depth += 1;
+      if (closer && character === '}') {
+        if (depth === 0) return at;
+        depth -= 1;
+      }
+      at += 1;
+    }
+    return closer ? undefined : n;
+  };
+  scanString = (start: number): number | undefined => {
+    let at = start;
+    const raw = contents[at] === 'r';
+    if (raw) at += 1;
+    const quote = contents[at] as string;
+    const delimiter = contents.startsWith(quote.repeat(3), at) ? quote.repeat(3) : quote;
+    at += delimiter.length;
+    while (at < n) {
+      if (!raw && contents[at] === '\\') {
+        at += 2;
+        continue;
+      }
+      if (delimiter.length === 1 && contents[at] === '\n') return undefined;
+      if (contents.startsWith(delimiter, at)) {
+        at += delimiter.length;
+        blank(start, at);
+        return at;
+      }
+      if (!raw && contents[at] === '$' && contents[at + 1] === '{') {
+        if (interpolationDepth >= 64) return undefined;
+        interpolationDepth += 1;
+        const end = scanCode(at + 2, true);
+        interpolationDepth -= 1;
+        if (end === undefined) return undefined;
+        at = end + 1;
+        continue;
+      }
+      at += 1;
+    }
+    return undefined;
+  };
+  return scanCode(0, false) === undefined ? undefined : out.join('');
+}
+
+/** The index of the bracket that closes the one at `open` in masked code, or -1. */
+function v28ClosingBracket(code: string, open: number, budget: { remaining: number }): number {
+  const pairs: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
+  const stack: string[] = [];
+  for (let at = open; at < code.length; at += 1) {
+    if (--budget.remaining < 0) return -1;
+    const character = code[at] as string;
+    if (pairs[character] !== undefined) stack.push(pairs[character] as string);
+    else if (character === ')' || character === ']' || character === '}') {
+      if (stack.pop() !== character) return -1;
+      if (stack.length === 0) return at;
+    }
+  }
+  return -1;
+}
+
+/** The top-level comma-separated arguments of masked code, each with its offset in `code`. */
+function v28TopLevelArguments(code: string, from: number, to: number, budget: { remaining: number }): { text: string; at: number }[] {
+  const args: { text: string; at: number }[] = [];
+  let depth = 0;
+  let start = from;
+  for (let at = from; at < to; at += 1) {
+    if (--budget.remaining < 0) return [];
+    const character = code[at];
+    if (character === '(' || character === '[' || character === '{') depth += 1;
+    else if (character === ')' || character === ']' || character === '}') depth -= 1;
+    else if (character === ',' && depth === 0) {
+      args.push({ text: code.slice(start, at), at: start });
+      start = at + 1;
+    }
+  }
+  const last = code.slice(start, to);
+  if (last.trim() !== '') args.push({ text: last, at: start });
+  return args;
+}
+
+/** A named argument `skip:` whose value is anything but the literal `false` skips the declaration. */
+function v28DartSkips(args: readonly { text: string }[]): boolean {
+  return args.some(({ text }) => {
+    const named = /^\s*skip\s*:([^]*)$/.exec(text);
+    return named !== null && (named[1] ?? '').trim() !== 'false';
+  });
+}
+
+// A literal subject: `expect(true, isTrue)` or `expect(1, 1)` asserts nothing about the code. A
+// string literal is blanked in masked code, so it reads as an empty subject.
+const V28_DART_LITERAL_SUBJECT_PATTERN = /^(?:true|false|null|-?\d+(?:\.\d+)?|)$/;
+// A compound expression made entirely of constants is still a scaffold, e.g. true == true or
+// 1 + 1. Require at least one identifier other than literal keywords after removing numeric literals.
+function v28DartHasNonLiteralSubject(subject: string): boolean {
+  if (V28_DART_LITERAL_SUBJECT_PATTERN.test(subject)) return false;
+  const withoutNumbers = subject.replace(/\b(?:0x[0-9a-f_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:e[+-]?\d[\d_]*)?)\b/gi, ' ');
+  return (withoutNumbers.match(/[A-Za-z_$][A-Za-z0-9_$]*/g) ?? []).some(
+    (word) => !['true', 'false', 'null', 'const'].includes(word),
+  );
+}
+
+/**
+ * The 1-based line of the first Dart test declaration the reader credits, or undefined. Recognised,
+ * in code with comments and strings blanked (v28MaskDart): a call `test(` or `testWidgets(` whose
+ * name is not a member access or part of a longer name, and which is not a function definition (the
+ * preceding token is the file start, `{`, `}`, `;`, `(`, `,` or `=>`), with a string-literal
+ * description, then a function literal (`() {...}`, `(tester) async {...}` or `() => ...`), then
+ * only named arguments; its body must read as asserting under the share's own reading
+ * (readsAsAsserting) and call `expect(` with a subject that is not a literal. Not credited: a
+ * declaration with `skip:` set to anything but `false`, one inside a `group(` so skipped, every
+ * declaration in a file with a library-level `@Skip(` annotation, and any form not listed. Where the
+ * file cannot be lexed with certainty, nothing is credited.
+ */
+function v28DartAssertingTestLine(contents: string): number | undefined {
+  const code = v28MaskDart(contents);
+  if (code === undefined) return undefined;
+  // Every repeated scan draws from one file-wide budget. If it runs out, nothing is credited.
+  const budget = { remaining: 2_000_000 };
+  // Qualified Skip annotations and qualified/group.skip calls are unsupported. They may disable
+  // nested tests, so never infer credit through them. Comments and strings are already masked.
+  for (const match of code.matchAll(/(?<![\w$])Skip\s*\(/g)) {
+    let before = (match.index ?? 0) - 1;
+    while (before >= 0 && /[\w$.\s]/.test(code[before] as string)) {
+      if (--budget.remaining < 0) return undefined;
+      before -= 1;
+    }
+    if (code[before] === '@') return undefined;
+  }
+  for (const match of code.matchAll(/(?<![\w$])group\s*(?:\.|\()/g)) {
+    if (match[0].trimEnd().endsWith('.')) return undefined;
+    let before = (match.index ?? 0) - 1;
+    while (before >= 0 && /\s/.test(code[before] as string)) {
+      if (--budget.remaining < 0) return undefined;
+      before -= 1;
+    }
+    if (code[before] === '.') return undefined;
+  }
+  const precededByStatement = (index: number, minIndex: number): boolean => {
+    let before = index - 1;
+    while (before >= minIndex && /\s/.test(code[before] as string)) {
+      if (--budget.remaining < 0) return false;
+      before -= 1;
+    }
+    if (before < minIndex) return true;
+    const last = code[before] as string;
+    return '{};(,'.includes(last) || (last === '>' && before - 1 >= minIndex && code[before - 1] === '=');
+  };
+  const callArgsAt = (open: number) => {
+    const close = v28ClosingBracket(code, open, budget);
+    if (close === -1) return undefined;
+    const args = v28TopLevelArguments(code, open + 1, close, budget);
+    return budget.remaining < 0 ? undefined : { open, close, args };
+  };
+  const callbackBodyRange = (callback: { at: number; text: string }): { start: number; end: number; isBlock: boolean } | undefined => {
+    const literal = /^\s*\([^()]*\)\s*(?:async\s*)?(\{|=>)/.exec(callback.text);
+    if (!literal) return undefined;
+    if (literal[1] === '{') {
+      const open = callback.at + literal[0].length - 1;
+      const close = v28ClosingBracket(code, open, budget);
+      if (close === -1 || code.slice(close + 1, callback.at + callback.text.length).trim() !== '') return undefined;
+      return { start: open + 1, end: close, isBlock: true };
+    }
+    return { start: callback.at + literal[0].length, end: callback.at + callback.text.length, isBlock: false };
+  };
+  // Collect expect(...) subjects only at brace depth 0 of the test body (excluding nested blocks
+  // such as uncalled local functions `void neverCalled() { expect(...); }` and nested arrow
+  // functions `() => expect(...)`).
+  const directExpectSubjects = (start: number, end: number): string[] | undefined => {
+    const subjects: string[] = [];
+    let braceDepth = 0;
+    let inArrowExpr = false;
+    for (let cursor = start; cursor < end; cursor += 1) {
+      if (--budget.remaining < 0) return undefined;
+      const ch = code[cursor] as string;
+      if (ch === '{') {
+        braceDepth += 1;
+        continue;
+      }
+      if (ch === '}') {
+        if (braceDepth === 0) return undefined;
+        braceDepth -= 1;
+        continue;
+      }
+      if (braceDepth > 0) continue;
+      if (ch === ';') {
+        inArrowExpr = false;
+        continue;
+      }
+      if (ch === '=' && code[cursor + 1] === '>') {
+        inArrowExpr = true;
+        cursor += 1;
+        continue;
+      }
+      if (inArrowExpr) continue;
+      if (ch === 'e' && code.startsWith('expect', cursor)) {
+        const prev = cursor > start ? (code[cursor - 1] as string) : '';
+        if (/[\w$.]/.test(prev)) continue;
+        let next = cursor + 6;
+        while (next < end && /\s/.test(code[next] as string)) {
+          if (--budget.remaining < 0) return undefined;
+          next += 1;
+        }
+        if (next < end && code[next] === '(') {
+          const close = v28ClosingBracket(code, next, budget);
+          if (close === -1 || close >= end) continue;
+          const [subject] = v28TopLevelArguments(code, next + 1, close, budget);
+          if (budget.remaining < 0) return undefined;
+          if (subject !== undefined) subjects.push(subject.text.trim());
+          cursor = close;
+        }
+      }
+    }
+    return subjects;
+  };
+  // Walk only directly reachable registration blocks: top-level `main()` and unskipped `group()`
+  // calls at brace depth 0 within them. Declarations inside uncalled helpers or `if (...) { ... }`
+  // are never visited.
+  const MAX_GROUP_DEPTH = 64;
+  const scanBlock = (blockStart: number, blockEnd: number, depth: number): number | undefined => {
+    if (depth > MAX_GROUP_DEPTH || budget.remaining < 0) return undefined;
+    let braceDepth = 0;
+    for (let cursor = blockStart; cursor < blockEnd; cursor += 1) {
+      if (--budget.remaining < 0) return undefined;
+      const ch = code[cursor] as string;
+      if (ch === '{') {
+        braceDepth += 1;
+        continue;
+      }
+      if (ch === '}') {
+        if (braceDepth === 0) return undefined;
+        braceDepth -= 1;
+        continue;
+      }
+      if (braceDepth > 0) continue;
+      const isGroup = ch === 'g' && code.startsWith('group', cursor);
+      const isTestWidgets = ch === 't' && code.startsWith('testWidgets', cursor);
+      const isTest = !isTestWidgets && ch === 't' && code.startsWith('test', cursor);
+      if (!isGroup && !isTestWidgets && !isTest) continue;
+      const wordLen = isGroup ? 5 : isTestWidgets ? 11 : 4;
+      const prev = cursor > blockStart ? (code[cursor - 1] as string) : '';
+      if (/[\w$.]/.test(prev)) continue;
+      let open = cursor + wordLen;
+      while (open < blockEnd && /\s/.test(code[open] as string)) {
+        if (--budget.remaining < 0) return undefined;
+        open += 1;
+      }
+      if (open >= blockEnd || code[open] !== '(') continue;
+      if (!precededByStatement(cursor, blockStart)) continue;
+      const read = callArgsAt(open);
+      if (read === undefined || read.close >= blockEnd) return undefined;
+      // Charge a flat scan cost per call so thousands of stubs/groups still hit the file budget.
+      budget.remaining -= 800;
+      if (budget.remaining < 0) return undefined;
+      const [description, callback, ...named] = read.args;
+      if (isGroup) {
+        if (description !== undefined && callback !== undefined && !v28DartSkips(read.args)) {
+          const range = callbackBodyRange(callback);
+          if (range !== undefined) {
+            const found = scanBlock(range.start, range.end, depth + 1);
+            if (found !== undefined) return found;
+            if (budget.remaining < 0) return undefined;
+          }
+        }
+        cursor = read.close;
+        continue;
+      }
+      if (description !== undefined && callback !== undefined) {
+        const descriptionSource = contents.slice(description.at, description.at + description.text.length).trim();
+        if (
+          description.text.trim() === '' &&
+          /^r?['"]/.test(descriptionSource) &&
+          !named.some(({ text }) => !/^\s*[A-Za-z_]\w*\s*:/.test(text)) &&
+          !v28DartSkips(named)
+        ) {
+          const range = callbackBodyRange(callback);
+          if (range !== undefined) {
+            const body = code.slice(range.start, range.end);
+            budget.remaining -= body.length * 2;
+            if (budget.remaining < 0) return undefined;
+            if (readsAsAsserting(body, () => maskCommentsAndStrings(body))) {
+              const subjects = directExpectSubjects(range.start, range.end);
+              if (subjects === undefined) return undefined;
+              if (subjects.some(v28DartHasNonLiteralSubject)) return v28LineOfIndex(code, cursor);
+            }
+          }
+        }
+      }
+      cursor = read.close;
+    }
+    return undefined;
+  };
+  // Find top-level `main(...)` declarations at brace depth 0.
+  let topDepth = 0;
+  for (let cursor = 0; cursor < code.length; cursor += 1) {
+    if (--budget.remaining < 0) return undefined;
+    const ch = code[cursor] as string;
+    if (ch === '{') {
+      topDepth += 1;
+      continue;
+    }
+    if (ch === '}') {
+      if (topDepth > 0) topDepth -= 1;
+      continue;
+    }
+    if (topDepth > 0) continue;
+    if (ch !== 'm' || !code.startsWith('main', cursor)) continue;
+    const prev = cursor > 0 ? (code[cursor - 1] as string) : '';
+    if (/[\w$.]/.test(prev)) continue;
+    let open = cursor + 4;
+    while (open < code.length && /\s/.test(code[open] as string)) open += 1;
+    if (code[open] !== '(') continue;
+    const closeParen = v28ClosingBracket(code, open, budget);
+    if (closeParen === -1) return undefined;
+    let after = closeParen + 1;
+    while (after < code.length && /\s/.test(code[after] as string)) after += 1;
+    if (code.startsWith('async', after) && !/[\w$]/.test(code[after + 5] ?? '')) {
+      after += 5;
+      while (after < code.length && /\s/.test(code[after] as string)) after += 1;
+    }
+    if (code[after] !== '{') continue;
+    const closeBody = v28ClosingBracket(code, after, budget);
+    if (closeBody === -1) return undefined;
+    const found = scanBlock(after + 1, closeBody, 0);
+    if (found !== undefined) return found;
+    if (budget.remaining < 0) return undefined;
+    cursor = closeBody;
+  }
+  return undefined;
+}
+
+/**
+ * Item D: the .NET, Flutter and react-scripts runners, each at the line that establishes it.
+ * rc.5 item A (goal_cejel_v28_rc5_test_ci_scope_2026-12-19): a Flutter runner is credited at most
+ * once per repository, and only for a manifest v28FlutterRunnerTest finds a real test for; a
+ * `flutter_test` dependency alone earns nothing. `repoFiles` is the whole tracked list, read for
+ * package boundaries and test files.
+ */
+function readV28Runners(repoPath: string, files: readonly string[], repoFiles: readonly string[] = files): V28A1Runner[] {
   const runners: V28A1Runner[] = [];
+  let flutterCredited = false;
+  let flutterManifestsRead = 0;
   for (const file of files) {
     if (V28_DOTNET_PROJECT_PATH_PATTERN.test(file)) {
       const contents = v28XmlWithoutComments(v28FileLines(repoPath, file).join('\n'));
@@ -3223,7 +3720,11 @@ function readV28Runners(repoPath: string, files: readonly string[]): V28A1Runner
       continue;
     }
     if (/(^|\/)pubspec\.yaml$/.test(file)) {
-      const lines = v28FileLines(repoPath, file);
+      if (flutterCredited || !v28FlutterManifestEligible(file)) continue;
+      if (flutterManifestsRead >= V28_FLUTTER_MANIFEST_LIMIT) continue;
+      flutterManifestsRead += 1;
+      const lines = v28ReadableFileLines(repoPath, file);
+      if (lines === undefined) continue;
       const section = lines.findIndex((line) => /^dev_dependencies:\s*(?:#.*)?$/.test(line));
       if (section === -1) continue;
       let childIndent: number | undefined;
@@ -3235,13 +3736,18 @@ function readV28Runners(repoPath: string, files: readonly string[]): V28A1Runner
         childIndent ??= indent;
         if (indent !== childIndent) continue;
         if (/^\s*flutter_test\s*:/.test(line)) {
-          runners.push({
-            path: file,
-            line: index + 1,
-            label: 'Configured test runner (Flutter: flutter_test in dev_dependencies)',
-            kind: 'flutter',
-            countsAs: 'configuration',
-          });
+          const test = v28FlutterRunnerTest(repoPath, file, repoFiles);
+          if (test !== undefined) {
+            flutterCredited = true;
+            runners.push({
+              path: file,
+              line: index + 1,
+              label: 'Configured test runner (Flutter: flutter_test in dev_dependencies)',
+              kind: 'flutter',
+              countsAs: 'configuration',
+              test,
+            });
+          }
           break;
         }
       }
@@ -3444,7 +3950,7 @@ export function readV28A1Readings(
 ): V28A1Readings {
   return withoutContentReadAttribution(() => {
     const files = repoFiles.filter((file) => v28SourcePath(file) && !V28_DOCUMENTATION_PATH_PATTERN.test(file));
-    const runners = readV28Runners(repoPath, files);
+    const runners = readV28Runners(repoPath, files, repoFiles);
     const configuredRunnerFiles = findConfiguredTestRunnerFiles(repoPath, repoFiles);
     const kinds = v28ConfiguredRunnerKinds(repoPath, configuredRunnerFiles, runners);
     const coverageSources = readV28CoverageSources(repoPath, files, kinds);
@@ -7852,6 +8358,7 @@ function collectB3CiDisciplineEvidence(
   repoFiles: readonly string[],
   mono?: MonorepoContext | null,
   useV27FalseAssuranceClosure = false,
+  useV28OwnReadings = false,
 ): WitanCriterionSignalPayload | null {
   const evidence: WitanEvidencePointer[] = [];
   const packageJson = findRootPackageJson(repoFiles);
@@ -8146,6 +8653,11 @@ function collectB3CiDisciplineEvidence(
   }
   // Item B (13 Nov), v27: each workflow B3 does not count is cited at the line that decided it; since
   // 19 Nov that is one of the citations above (b3WorkflowCitations), after the credited ones.
+  // v28 only (rc.5 item C): the connected-workflow reading, as evidence after every other pointer.
+  // Nothing below reads it, so no metric, finding, note or condition moves.
+  if (useV28OwnReadings && evidence.length > 0) {
+    evidence.push(...withoutContentReadAttribution(() => v28ConnectedWorkflowEvidence(repoPath, readV28ConnectedWorkflows(repoPath, repoFiles))));
+  }
 
   if (evidence.length === 0) return null;
 
@@ -8249,6 +8761,471 @@ function collectB3CiDisciplineEvidence(
     ...(b3Note !== undefined ? { notes: b3Note } : {}),
     ...b3Disclosures(unshownCheckWorkflows, ignoredTestFailures, ...b3UncreditedDisclosures(b3Uncredited)),
   };
+}
+
+// ---- rc.5 item C (goal_cejel_v28_rc5_test_ci_scope_2026-12-19): connected workflows, v28 only ----
+//
+// A bounded, offline reading of how this repository's own GitHub Actions workflows refer to each
+// other, reported as B3 evidence and nothing else: it feeds no metric, finding, note, condition or
+// count, so it can neither raise nor lower B3, and #517's release-without-gate rule is untouched.
+// Recognised: a `workflow_run` trigger's `workflows:` entry, where the name is a literal that
+// exactly one inventoried workflow in .github/workflows/ carries (its top-level `name:`, or its path
+// where it has none, as GitHub names it); and a job-level `uses: ./.github/workflows/<file>` whose
+// exact path is tracked. A `workflow_run` on `completed` establishes a completion trigger only, not a
+// successful run, successful tests, a shared commit or artifact provenance; a `workflow_call` edge is
+// a call, not an additional independent check. Reported as not resolved, never as an absence or a
+// success: a name no workflow carries, a name more than one may carry, a name a workflow not read
+// (unreadable, an LFS pointer, past the inventory limit, or with a `name:` the reader cannot place)
+// may carry, a dynamic or glob name, an untracked or unplaced call path, a `workflow_run` block the
+// reader cannot place, and any edge on a cycle. The monorepo root's workflows are not read.
+// Credential values are never read: only `name:`, `on:`, job keys, job `if:` lines and step kinds.
+
+/** At most this many workflows are read, and this many evidence pointers are added. */
+const V28_CONNECTED_WORKFLOW_LIMIT = 64;
+const V28_CONNECTED_EVIDENCE_LIMIT = 8;
+const V28_CONNECTED_CALL_LIMIT = 128;
+const V28_UPSTREAM_SUCCESS_ATOM_PATTERN =
+  /^(?:github\.event\.workflow_run\.conclusion[ \t]*==[ \t]*'success'|'success'[ \t]*==[ \t]*github\.event\.workflow_run\.conclusion)$/i;
+
+export type V28WorkflowReferenceReason = 'no_match' | 'ambiguous' | 'unread' | 'dynamic' | 'untracked' | 'not_placed' | 'cycle';
+
+export interface V28WorkflowRelationship {
+  readonly kind: 'workflow_run' | 'workflow_call';
+  /** The referencing workflow and the 1-based line of the reference. */
+  readonly from: string;
+  readonly line: number | null;
+  /** The name or path as written; a dynamic one is not repeated. */
+  readonly reference: string;
+  readonly status: 'resolved' | 'not_resolved';
+  /** The workflow the reference resolves to, where it is resolved. */
+  readonly to?: string;
+  readonly reason?: V28WorkflowReferenceReason;
+  /** workflow_run only: its `types:` include `completed`, or it lists none (GitHub's default). */
+  readonly completion?: boolean;
+}
+
+export interface V28ReleaseGate {
+  /** A workflow with a `workflow_run` trigger and a job that publishes, releases or deploys. */
+  readonly workflow: string;
+  /** The guarding `if:` line where every recognized publishing job requires success, else the first that does not. */
+  readonly line: number;
+  readonly job: string;
+  /** Every recognized publishing job's own `if:` has a top-level `&&` term requiring upstream success. */
+  readonly automaticSuccessRequired: boolean;
+  /** False if a reusable publishing path could not be completely examined. */
+  readonly analysisComplete: boolean;
+  /** The workflow's other triggers; whether their paths can publish is not established. */
+  readonly otherTriggers: readonly string[];
+}
+
+export interface V28ConnectedWorkflows {
+  readonly relationships: readonly V28WorkflowRelationship[];
+  readonly gates: readonly V28ReleaseGate[];
+  /** Inventoried workflows not read (not a regular file, over the limit, empty, an LFS pointer, or unsplittable). */
+  readonly unread: readonly string[];
+  /** Workflows past V28_CONNECTED_WORKFLOW_LIMIT, not read. */
+  readonly notInventoried: number;
+  /** An inventoried workflow to cite if only the truncation disclosure remains. */
+  readonly anchor?: string;
+}
+
+/** A workflow's own name, as GitHub reads it: its top-level `name:`, else its path; unknown where not placed. */
+function v28WorkflowName(contents: string, file: string): string | undefined {
+  const named = contents.split(/\r?\n/).flatMap((line) => {
+    const match = /^name:([^]*)$/.exec(line);
+    return match ? [match[1] ?? ''] : [];
+  });
+  if (named.length === 0) return file;
+  if (named.length > 1) return undefined;
+  const value = unquoteYamlScalar(stripYamlComment(named[0] ?? ''));
+  if (value === '' || /^[|>&*!{[]/.test(value) || value.includes('${{')) return undefined;
+  return value;
+}
+
+interface V28WorkflowRunBlock {
+  readonly line: number;
+  readonly names: readonly { readonly value: string; readonly line: number }[];
+  readonly types: readonly string[] | undefined;
+  readonly placed: boolean;
+}
+
+/** The `workflow_run:` trigger under the top-level `on:` mapping, read by indentation; undefined where absent. */
+function v28WorkflowRunBlock(contents: string): V28WorkflowRunBlock | undefined {
+  const lines = contents.split(/\r?\n/);
+  const isContent = (line: string) => line.trim() !== '' && !line.trimStart().startsWith('#');
+  const onIndex = lines.findIndex((line) => WORKFLOW_ON_KEY_PATTERN.test(line));
+  if (onIndex === -1) return undefined;
+  let triggerIndent = -1;
+  let at = -1;
+  for (let index = onIndex + 1; index < lines.length; index += 1) {
+    const raw = lines[index] ?? '';
+    if (!isContent(raw)) continue;
+    const indent = lineIndent(raw);
+    if (indent === 0) break;
+    if (triggerIndent === -1) triggerIndent = indent;
+    if (indent === triggerIndent && /^[ \t]*workflow_run:[ \t]*$/.test(stripYamlComment(raw))) {
+      at = index;
+      break;
+    }
+  }
+  if (at === -1) return undefined;
+  const names: { value: string; line: number }[] = [];
+  let types: string[] | undefined;
+  let placed = true;
+  let settingsIndent = -1;
+  let current = '';
+  for (let index = at + 1; index < lines.length; index += 1) {
+    const raw = lines[index] ?? '';
+    if (!isContent(raw)) continue;
+    const indent = lineIndent(raw);
+    if (indent <= triggerIndent) break;
+    if (settingsIndent === -1) settingsIndent = indent;
+    const text = stripYamlComment(raw).trimEnd();
+    const item = /^[ \t]*-[ \t]+([^]*)$/.exec(text);
+    if (item && indent >= settingsIndent) {
+      const value = unquoteYamlScalar(item[1] ?? '');
+      if (current === 'workflows') names.push({ value, line: index + 1 });
+      else if (current === 'types') types?.push(value);
+      continue;
+    }
+    if (indent !== settingsIndent) {
+      placed = false;
+      continue;
+    }
+    const key = /^[ \t]*([a-z_-]+):([^]*)$/.exec(text);
+    if (!key) {
+      placed = false;
+      continue;
+    }
+    current = key[1] ?? '';
+    const rest = (key[2] ?? '').trim();
+    if (current === 'workflows' || current === 'types') {
+      const inline = rest === '' ? [] : yamlInlineList(rest);
+      if (inline === null) placed = false;
+      else if (current === 'workflows') names.push(...inline.map((value) => ({ value, line: index + 1 })));
+      else types = [...inline];
+    }
+  }
+  return { line: at + 1, names, types, placed };
+}
+
+/** True when a job `if:` expression requires the upstream run's success by a top-level `&&` term. */
+function v28RequiresUpstreamSuccess(expression: string): boolean {
+  let text = expression.trim();
+  const wrapped = /^\$\{\{([^]*)\}\}$/.exec(text);
+  if (wrapped) text = (wrapped[1] ?? '').trim();
+  if (text.includes('${{') || text.includes('}}') || text.includes('||')) return false;
+  const terms: string[] = [];
+  let depth = 0;
+  let quoted = false;
+  let start = 0;
+  for (let at = 0; at < text.length; at += 1) {
+    const character = text[at];
+    if (character === "'") quoted = !quoted;
+    if (quoted) continue;
+    if (character === '(') depth += 1;
+    if (character === ')') depth -= 1;
+    if (depth < 0) return false;
+    if (depth === 0 && text.startsWith('&&', at)) {
+      terms.push(text.slice(start, at));
+      start = at + 2;
+      at += 1;
+    }
+  }
+  if (quoted || depth !== 0) return false;
+  terms.push(text.slice(start));
+  return terms.some((term) => V28_UPSTREAM_SUCCESS_ATOM_PATTERN.test(term.trim()));
+}
+
+/** A job's own `if:` line (1-based) and its one-line value, if it has one. */
+function v28JobCondition(lines: readonly string[], job: WorkflowJob): { line: number; value: string | undefined } | undefined {
+  let keyIndent = -1;
+  for (let index = job.start + 1; index < job.end; index += 1) {
+    const raw = lines[index] ?? '';
+    if (raw.trim() === '' || raw.trimStart().startsWith('#')) continue;
+    const indent = lineIndent(raw);
+    if (keyIndent === -1) keyIndent = indent;
+    if (indent !== keyIndent) continue;
+    const match = IF_KEY_VALUE_PATTERN.exec(raw);
+    if (!match) continue;
+    const value = stripYamlComment(match[1] ?? '').trim();
+    return { line: index + 1, value: value === '' || !isOneLineScalar(value) || /^[|>]/.test(value) ? undefined : unquoteYamlScalar(value) };
+  }
+  return undefined;
+}
+
+/**
+ * The jobs of a workflow that run a step that publishes, releases or deploys (a PUBLISHING_ACTIONS
+ * action or an isPublishingCommand run line), whatever their conditions, or call a tracked local
+ * reusable workflow that has one, to REUSABLE_WORKFLOW_MAX_DEPTH.
+ */
+function v28PublishingJobs(
+  repoPath: string,
+  contents: string,
+  tracked: ReadonlySet<string>,
+  depth: number,
+  visited: Set<string>,
+  state: { incomplete: boolean },
+  budget: { remaining: number },
+): WorkflowJob[] {
+  const jobs = workflowJobs(contents, () => false);
+  const publishingKeys = new Set<number>();
+  for (const step of githubActionsUsesSteps(contents)) {
+    const value = unquoteYamlScalar(beforeShellComment(step.lines[0]?.text ?? ''));
+    const at = value.indexOf('@');
+    if (at > 0 && PUBLISHING_ACTIONS.has(value.slice(0, at).toLowerCase())) publishingKeys.add(step.job);
+  }
+  for (const step of githubActionsRunSteps(contents)) {
+    const commands = joinShellContinuationLines(step.lines.map(({ text }) => text)).flatMap((text) => shellCommands(text));
+    if (commands.some(isPublishingCommand)) publishingKeys.add(step.job);
+  }
+  return jobs.filter((job) => {
+    if ([...publishingKeys].some((key) => key > job.start && key < job.end)) return true;
+    if (job.target === undefined) return false;
+    const called = LOCAL_REUSABLE_WORKFLOW_PATTERN.exec(job.target)?.[1];
+    if (called === undefined || !tracked.has(called) || depth >= REUSABLE_WORKFLOW_MAX_DEPTH || visited.has(called) || budget.remaining <= 0) {
+      state.incomplete = true;
+      return false;
+    }
+    budget.remaining -= 1;
+    const nextVisited = new Set(visited);
+    nextVisited.add(called);
+    const text = readRepoText(join(repoPath, called), 'utf8');
+    if (text === '' || isGitLfsPointerText(text) || YAML_LINE_BREAK_NOT_SPLIT_PATTERN.test(text)) {
+      state.incomplete = true;
+      return false;
+    }
+    return v28PublishingJobs(repoPath, text, tracked, depth + 1, nextVisited, state, budget).length > 0;
+  });
+}
+
+/** Edges on a cycle (a self-loop included), by Tarjan's strongly connected components. */
+function v28CycleEdges(edges: readonly (readonly [string, string])[]): Set<string> {
+  const next = new Map<string, string[]>();
+  for (const [from, to] of edges) next.set(from, [...(next.get(from) ?? []), to]);
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const stack: string[] = [];
+  const onStack = new Set<string>();
+  const componentByNode = new Map<string, number>();
+  const componentSizes = new Map<number, number>();
+  let componentCount = 0;
+  let counter = 0;
+  const visit = (node: string) => {
+    index.set(node, counter);
+    low.set(node, counter);
+    counter += 1;
+    stack.push(node);
+    onStack.add(node);
+    for (const target of next.get(node) ?? []) {
+      if (!index.has(target)) {
+        visit(target);
+        low.set(node, Math.min(low.get(node) as number, low.get(target) as number));
+      } else if (onStack.has(target)) {
+        low.set(node, Math.min(low.get(node) as number, index.get(target) as number));
+      }
+    }
+    if (low.get(node) !== index.get(node)) return;
+    const component: string[] = [];
+    for (;;) {
+      const member = stack.pop() as string;
+      onStack.delete(member);
+      component.push(member);
+      if (member === node) break;
+    }
+    const id = componentCount++;
+    componentSizes.set(id, component.length);
+    for (const member of component) componentByNode.set(member, id);
+  };
+  for (const node of next.keys()) if (!index.has(node)) visit(node);
+  return new Set(edges.filter(([from, to]) => {
+    const id = componentByNode.get(from);
+    return id !== undefined && id === componentByNode.get(to) &&
+      ((componentSizes.get(id) ?? 0) > 1 || from === to);
+  }).map(([from, to]) => JSON.stringify([from, to])));
+}
+
+/**
+ * rc.5 item C: the connected-workflow reading of `repoFiles`' own GitHub Actions workflows (see the
+ * section comment). Read attributed to no criterion: B3's depth signals read every one of these
+ * files already, so nothing here can add an abstention.
+ */
+export function readV28ConnectedWorkflows(repoPath: string, repoFiles: readonly string[]): V28ConnectedWorkflows {
+  return withoutContentReadAttribution(() => {
+    const all = repoFiles.filter(isGitHubActionsWorkflow);
+    const inventory = all.slice(0, V28_CONNECTED_WORKFLOW_LIMIT);
+    const notInventoried = all.length - inventory.length;
+    const tracked = new Set(repoFiles);
+    const withheld = new Set(withheldRepoPaths().map(({ path }) => path).filter(isGitHubActionsWorkflow));
+    const read = inventory.map((file) => {
+      const text = readRepoText(join(repoPath, file), 'utf8');
+      const readable = text !== '' && !isGitLfsPointerText(text) && !YAML_LINE_BREAK_NOT_SPLIT_PATTERN.test(text);
+      return { file, contents: readable ? text : undefined, name: readable ? v28WorkflowName(text, file) : undefined };
+    });
+    const unread = [...new Set([...read.filter(({ contents }) => contents === undefined).map(({ file }) => file), ...withheld])];
+    const unknownNames = read.filter(({ name }) => name === undefined).length + notInventoried + withheld.size;
+    const relationships: V28WorkflowRelationship[] = [];
+    const gates: V28ReleaseGate[] = [];
+    const readableWorkflows = new Set(read.filter(({ contents }) => contents !== undefined).map(({ file }) => file));
+    const callBudget = { remaining: V28_CONNECTED_CALL_LIMIT };
+    const resolve = (value: string): Pick<V28WorkflowRelationship, 'status' | 'to' | 'reason' | 'reference'> => {
+      if (/\$\{\{|[*?[\]]/.test(value)) return { status: 'not_resolved', reason: 'dynamic', reference: '(dynamic expression)' };
+      const matches = read.filter(({ name }) => name === value);
+      if (unknownNames > 0 && matches.length <= 1) return { status: 'not_resolved', reason: 'unread', reference: value };
+      if (matches.length > 1) return { status: 'not_resolved', reason: 'ambiguous', reference: value };
+      const match = matches[0];
+      return match === undefined
+        ? { status: 'not_resolved', reason: 'no_match', reference: value }
+        : { status: 'resolved', to: match.file, reference: value };
+    };
+    for (const { file, contents } of read) {
+      if (contents === undefined) continue;
+      const lines = contents.split(/\r?\n/);
+      const triggers = githubWorkflowTriggers(contents);
+      const block = v28WorkflowRunBlock(contents);
+      if (block !== undefined || triggers?.has('workflow_run') === true) {
+        if (block === undefined || !block.placed) {
+          relationships.push({
+            kind: 'workflow_run',
+            from: file,
+            line: block?.line ?? workflowTriggerLine(repoPath, file),
+            reference: 'workflow_run',
+            status: 'not_resolved',
+            reason: 'not_placed',
+          });
+        }
+        const completion = block?.types === undefined || block.types.includes('completed');
+        for (const { value, line } of block?.placed === true ? block.names : []) {
+          relationships.push({ kind: 'workflow_run', from: file, line, completion, ...resolve(value) });
+        }
+      }
+      for (const job of workflowJobs(contents, () => false)) {
+        const target = job.target;
+        if (target === undefined || !target.startsWith('./')) continue;
+        const line = jobUsesLine(contents, job);
+        const local = LOCAL_REUSABLE_WORKFLOW_PATTERN.exec(target)?.[1];
+        relationships.push(
+          target.includes('${{')
+            ? { kind: 'workflow_call', from: file, line, reference: '(dynamic expression)', status: 'not_resolved', reason: 'dynamic' }
+            : local === undefined
+              ? { kind: 'workflow_call', from: file, line, reference: target, status: 'not_resolved', reason: 'not_placed' }
+              : withheld.has(local)
+                ? { kind: 'workflow_call', from: file, line, reference: target, status: 'not_resolved', reason: 'unread' }
+                : !tracked.has(local)
+                  ? { kind: 'workflow_call', from: file, line, reference: target, status: 'not_resolved', reason: 'untracked' }
+                : !read.some((candidate) => candidate.file === local && candidate.contents !== undefined)
+                  ? { kind: 'workflow_call', from: file, line, reference: target, status: 'not_resolved', reason: 'unread' }
+                  : { kind: 'workflow_call', from: file, line, reference: target, status: 'resolved', to: local },
+        );
+      }
+      if (triggers?.has('workflow_run') !== true) continue;
+      const traversal = { incomplete: false };
+      const publishing = v28PublishingJobs(repoPath, contents, readableWorkflows, 0, new Set([file]), traversal, callBudget);
+      if (publishing.length === 0 && !traversal.incomplete) continue;
+      const guarded = publishing.map((job) => {
+        const condition = v28JobCondition(lines, job);
+        return { job, condition, required: condition?.value !== undefined && v28RequiresUpstreamSuccess(condition.value) };
+      });
+      const automaticSuccessRequired = !traversal.incomplete && guarded.every(({ required }) => required);
+      const cited = guarded.find(({ required }) => !required) ?? guarded[0];
+      gates.push({
+        workflow: file,
+        line: cited?.condition?.line ?? (cited ? cited.job.start + 1 : (block?.line ?? 1)),
+        job: cited?.job.name ?? '(unresolved publisher)',
+        automaticSuccessRequired,
+        analysisComplete: !traversal.incomplete,
+        otherTriggers: [...triggers].filter((trigger) => trigger !== 'workflow_run'),
+      });
+    }
+    const resolvedEdges = relationships.flatMap(({ from, to, status }) =>
+      status === 'resolved' && to !== undefined ? [[from, to] as const] : [],
+    );
+    const cyclic = v28CycleEdges(resolvedEdges);
+    const withCycles = relationships.map((relationship) => {
+      if (relationship.status !== 'resolved' || relationship.to === undefined) return relationship;
+      if (!cyclic.has(JSON.stringify([relationship.from, relationship.to]))) return relationship;
+      const { to: _to, ...rest } = relationship;
+      return { ...rest, status: 'not_resolved' as const, reason: 'cycle' as const };
+    });
+    return { relationships: withCycles, gates, unread, notInventoried, ...(inventory[0] ? { anchor: inventory[0] } : {}) };
+  });
+}
+
+const V28_WORKFLOW_REFERENCE_REASON_TEXT: Readonly<Record<V28WorkflowReferenceReason, string>> = {
+  no_match: 'names no inventoried workflow',
+  ambiguous: 'more than one workflow may carry the name',
+  unread: 'a workflow not read may carry the name',
+  dynamic: 'dynamic or pattern name',
+  untracked: 'the path is not tracked',
+  not_placed: 'not placed by the reader',
+  cycle: 'on a cycle',
+};
+
+/** A workflow name or path as an evidence label may show it: no control characters or quotes, at most 60 characters. */
+function v28ShownReference(reference: string): string {
+  const shown = reference.replace(/[\u0000-\u001f\u007f"]/g, '');
+  return shown.length <= 60 ? shown : `${shown.slice(0, 59)}…`;
+}
+
+/** rc.5 item C: B3's evidence for the reading, at most V28_CONNECTED_EVIDENCE_LIMIT pointers. */
+function v28ConnectedWorkflowEvidence(repoPath: string, reading: V28ConnectedWorkflows): WitanEvidencePointer[] {
+  const items: { file: string; line: number | null; label: string }[] = [];
+  const files = [...new Set([...reading.relationships.map(({ from }) => from), ...reading.gates.map(({ workflow }) => workflow)])].sort();
+  for (const file of files) {
+    for (const relationship of reading.relationships.filter(({ from }) => from === file)) {
+      const { kind, line, to, reason, completion, reference } = relationship;
+      let label: string;
+      if (relationship.status === 'resolved' && to !== undefined) {
+        label =
+          kind === 'workflow_call'
+            ? `Local workflow_call to ${to}: a call only, not an additional independent check`
+            : completion === true
+              ? `workflow_run reference to ${to}: completion trigger only; no successful run, tests, shared commit or artifact provenance established`
+              : `workflow_run reference to ${to} (types without completed): no run outcome, shared commit or artifact provenance established`;
+      } else {
+        label = `Workflow reference not resolved (${V28_WORKFLOW_REFERENCE_REASON_TEXT[reason ?? 'not_placed']}): ${kind} "${v28ShownReference(reference)}"; no relationship, absence or outcome is claimed`;
+      }
+      items.push({ file, line, label });
+    }
+    for (const gate of reading.gates.filter(({ workflow }) => workflow === file)) {
+      const others = gate.otherTriggers.slice(0, 3).join(', ') + (gate.otherTriggers.length > 3 ? ', ...' : '');
+      const label =
+        !gate.analysisComplete
+          ? 'Release gate not established: reusable-workflow traversal is incomplete; no upstream-success guarantee is claimed'
+          : gate.otherTriggers.length === 0
+          ? gate.automaticSuccessRequired
+            ? 'Release gate: each recognized publishing job requires upstream success on the workflow_run path (a job condition; no run outcome is claimed)'
+            : `Release gate: upstream success is not established by a recognized condition on publishing job ${v28ShownReference(gate.job)}`
+          : gate.automaticSuccessRequired
+            ? `Release gate not established: the workflow_run path requires upstream success; ${others} also triggers this workflow, and its checks are not established`
+            : `Release gate not established: ${others} also triggers this workflow, and upstream success is not established by a recognized condition`;
+      items.push({ file, line: gate.line, label });
+    }
+  }
+  for (const file of reading.unread) {
+    items.push({ file, line: null, label: 'Connected-workflow reading: this workflow was not read, so no reference from it is resolved' });
+  }
+  const overflow = items.length > V28_CONNECTED_EVIDENCE_LIMIT || reading.notInventoried > 0;
+  const shown = overflow ? items.slice(0, V28_CONNECTED_EVIDENCE_LIMIT - 1) : items;
+  const pointers = shown.map(({ file, line, label }) => evidenceForRelativeAtLine(repoPath, file, 'ci_run', a1ClauseLabel(label), line));
+  if (overflow) {
+    const more = items.length - shown.length;
+    const first = shown[0] ?? items[0] ?? (reading.anchor ? { file: reading.anchor } : undefined);
+    if (first !== undefined) {
+      pointers.push(
+        evidenceForRelativeAtLine(
+          repoPath,
+          first.file,
+          'ci_run',
+          a1ClauseLabel(
+            `Connected-workflow reading truncated: ${more} more reading${more === 1 ? '' : 's'} not cited; ${reading.notInventoried} workflow${reading.notInventoried === 1 ? '' : 's'} past the limit not read`,
+          ),
+          null,
+        ),
+      );
+    }
+  }
+  return pointers;
 }
 
 /**
@@ -16723,6 +17700,8 @@ interface NonHollowTestShare {
    * because of a pytest setting in force or a hook that puts the items back, in file order.
    */
   withheldRules: PytestWithheldRule[];
+  /** v28 only (rc.5 item B): the support conftest.py files left out of both sides, in file order. */
+  omittedSupport: string[];
 }
 
 interface RunWideSkipOptions {
@@ -16735,6 +17714,23 @@ interface RunWideSkipOptions {
   readonly withheldRunWideSkip: (file: string) => PytestReason | undefined;
   /** What the repository's pytest settings leave Cejel able to read (readPytestCollectionSettings). */
   readonly pytestSettings: PytestCollectionSettings;
+  /**
+   * v28 only (rc.5 item B, goal_cejel_v28_rc5_test_ci_scope_2026-12-19): leave out of both sides of
+   * the share each conftest.py the collection analysis establishes as support (v28IsEstablishedSupportConftest).
+   */
+  readonly omitEstablishedSupportConftest?: boolean;
+}
+
+/**
+ * rc.5 item B: true for a conftest.py the pytest collection analysis positively establishes as
+ * support, never a collected test module: no python_files setting in force for a run that collects
+ * it may match it, and every such run finds its configuration in the repository (none may read one
+ * above the root, where python_files could be set unseen). Anything else keeps v27's treatment.
+ */
+function v28IsEstablishedSupportConftest(file: string, settings: PytestCollectionSettings): boolean {
+  if (!PYTEST_CONFTEST_PATTERN.test(file)) return false;
+  const forFile = settings.forFile(file);
+  return forFile.pythonFiles === undefined && forFile.configAboveRoot !== true && forFile.directlyTargeted !== true;
 }
 
 /** A v27 A1 rule that was not applied, and why, as A1's note says it. */
@@ -16798,10 +17794,20 @@ function measureNonHollowTestShare(
   const perTestSkipped: PerTestSkippedFile[] = [];
   const ratedHollow: RatedHollowFile[] = [];
   const withheldRules: PytestWithheldRule[] = [];
+  const omittedSupport: string[] = [];
   for (const file of files) {
     const fullPath = join(repoPath, file);
     if (!isRegularFile(fullPath)) continue;
     const contents = readRepoText(fullPath, 'utf8');
+    // v28 only (rc.5 item B): an established support conftest.py is neither a test nor hollow; it
+    // is read first, as before, so what the scan read and disclosed does not change.
+    if (
+      runWideSkip?.omitEstablishedSupportConftest === true &&
+      v28IsEstablishedSupportConftest(file, runWideSkip.pytestSettings)
+    ) {
+      omittedSupport.push(file);
+      continue;
+    }
     let maskedSource: MaskedSource | undefined;
     const masked = () => (maskedSource ??= maskCommentsAndStrings(contents));
     const frameworkSuiteSkipped = /\bIgnored?\b/.test(contents) && hasFrameworkSuiteLevelSkip(masked());
@@ -16850,7 +17856,7 @@ function measureNonHollowTestShare(
       ratedCount += 1;
     }
   }
-  return { nonHollowCount, ratedCount, perTestSkipped, ratedHollow, withheldRules };
+  return { nonHollowCount, ratedCount, perTestSkipped, ratedHollow, withheldRules, omittedSupport };
 }
 
 /**
@@ -16961,6 +17967,8 @@ interface PytestFileSettings {
   readonly hookNotLoaded: (hookPath: string, scope: string) => PytestReason | undefined;
   /** item C: a run that collects the file finds no configuration file in the repository, so may read one above its root. */
   readonly configAboveRoot?: boolean;
+  /** PR #789 review: a pytest run names this exact file as a direct target, overriding python_files discovery. */
+  readonly directlyTargeted?: boolean;
 }
 
 interface PytestCollectionSettings {
@@ -17503,6 +18511,7 @@ function readPytestCollectionSettings(repoPath: string, repoFiles: readonly stri
           return undefined;
         },
         ...(collecting.some((run) => run.configAboveRoot) ? { configAboveRoot: true } : {}),
+        ...(collecting.some((run) => run.directlyTargets?.(file)) ? { directlyTargeted: true } : {}),
       };
       cache.set(file, settings);
       return settings;
@@ -17528,6 +18537,8 @@ interface ResolvedPytestRun {
   readonly hookNotLoaded: (hookPath: string, scope: string, file: string) => PytestReason | undefined;
   /** item C: pytest's search for this run's configuration file finds none in the repository and goes above its root. */
   readonly configAboveRoot?: boolean;
+  /** PR #789 review: true when this run names `file` directly as an explicit target (overrides python_files). */
+  readonly directlyTargets?: (file: string) => boolean;
 }
 
 interface PytestRepositoryView {
@@ -17855,6 +18866,7 @@ function resolvePytestRun(invocation: PytestInvocation, repo: PytestRepositoryVi
   }
   return {
     collects: (file) => targets.some((target) => isAtOrBelow(file, target)) && !ignores.some((ignored) => isAtOrBelow(file, ignored)),
+    directlyTargets: (file) => targets.includes(file) && !ignores.some((ignored) => isAtOrBelow(file, ignored)),
     ...(pythonFiles === undefined ? {} : { pythonFiles }),
     ...(testNames === undefined ? {} : { testNames }),
     ...(disablesSkipping === undefined ? {} : { disablesSkipping }),

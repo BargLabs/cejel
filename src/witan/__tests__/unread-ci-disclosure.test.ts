@@ -209,6 +209,9 @@ function withoutEvidenceLabels(value: unknown): unknown {
 // v28 (goal_cejel_v28_a3_findings_scope_2026-12-09, item B): where the health-route finding fires,
 // A3 also cites the run configuration that names the entrypoint.
 const V28_RUN_CONFIGURATION_LABEL = /^Run configuration naming the production HTTP entrypoint /;
+// v28 rc.5 item C (goal_cejel_v28_rc5_test_ci_scope_2026-12-19): B3's connected-workflow evidence.
+const V28_CONNECTED_WORKFLOW_LABEL =
+  /^(?:workflow_run reference|Local workflow_call|Workflow reference not resolved|Release gate|Connected-workflow reading)/;
 
 describe('the disclosure moves nothing but evidence labels', () => {
   const labelFree = (rubricVersion: string) =>
@@ -225,6 +228,9 @@ describe('the disclosure moves nothing but evidence labels', () => {
         const a3 = report.criteria.find(({ id }) => id === 'A3');
         expect(a3?.evidence.filter(({ label }) => V28_RUN_CONFIGURATION_LABEL.test(label)), name).toHaveLength(1);
         if (a3) a3.evidence = a3.evidence.filter(({ label }) => !V28_RUN_CONFIGURATION_LABEL.test(label));
+        // rc.5 item C (19 Dec): B3's connected-workflow evidence, which moves no metric or score.
+        const b3 = report.criteria.find(({ id }) => id === 'B3');
+        if (b3) b3.evidence = b3.evidence.filter(({ label }) => !V28_CONNECTED_WORKFLOW_LABEL.test(label));
       }
       return withoutEvidenceLabels(report);
     });

@@ -815,6 +815,44 @@ export const WITAN_RUBRIC_VERSION_V27 = 'witan-rubric-v27-prospective-2026-10-19
 //     above v27, which has no such finding.
 //   - A3 (19 Dec 2026): the proposed rollback file-type exception was withdrawn. An extension
 //     cannot establish what an LFS pointer hides; v28 retains v27's reader and abstention guard.
+// The rc.5 card (goal_cejel_v28_rc5_test_ci_scope_2026-12-19, operator direction of 19 Dec: v28
+// only, v27 unchanged) corrects two inherited readings and adds one report-only reading, each gated
+// on `usesV28OwnReadings`:
+//   - A1 item A (19 Dec 2026): first card item D's Flutter credit narrows. A `flutter_test` dev
+//     dependency alone earns nothing. A repository earns at most one Flutter runner-configuration
+//     credit, however many manifests qualify, for a pubspec.yaml with that dependency, not beneath a
+//     test, example, demo, fixture, sample, mock, vendored or CI directory (`isV28NonProductionPath`)
+//     nor a template or generated one, whose own package (by path; a nested pubspec.yaml is another
+//     package) holds a tracked, readable (regular, within the content limit, not an LFS pointer)
+//     `test/**/*_test.dart` with a recognised declaration: an uncommented `test(` or `testWidgets(`
+//     call with a literal description and a function literal, no `skip:` other than `false` on it or
+//     an enclosing `group(`, no library `@Skip(`, whose body reads as asserting (readsAsAsserting) and
+//     calls `expect(` on a subject containing a non-literal identifier. Anything else, an ambiguous lexing included,
+//     earns nothing, including qualified or `.skip` group calls. Parsing refuses inputs beyond
+//     64 nested interpolations or two million
+//     bracket, argument and assertion-scan work units. The manifest and test are cited; a test's existence is not
+//     evidence that it ran or passed. Without an eligible test this Flutter reading adds no credit,
+//     so a dependency alone neither softens v27's no-concrete-test finding nor lifts its score.
+//     .NET and react-scripts credit is unchanged. This narrows existing v28 item D; qualifying
+//     Flutter tests can still raise v28 over v27 by item D, and item B below can raise it too.
+//   - A1 item B (19 Dec 2026): a conftest.py that the pytest collection analysis establishes as
+//     support (no python_files in force for a run that collects it may match it, and no such run may
+//     read a configuration above the repository's root) leaves both the numerator and the
+//     denominator of `non_hollow_test_share`; it is cited as support, not as a test, and A1's note
+//     says how many were left out. Where python_files may match it or collection cannot be ruled
+//     out, v27's treatment stands; hook, skip and deselection rules still govern the tests; a
+//     repository of support files alone keeps v27's zero; `test_to_source_ratio` is unchanged. This
+//     can raise A1, and through it code trust and the composite, above v27.
+//   - B3 item C (19 Dec 2026): a bounded, offline reading of connected GitHub Actions workflows
+//     (`readV28ConnectedWorkflows`): a `workflow_run` name that exactly one inventoried workflow
+//     carries, and a local `uses: ./.github/workflows/...` whose tracked path is readable, each cited at
+//     the referencing line with the workflow it resolves to; an upstream-success requirement only
+//     where every recognized publishing job's own `if:` has a top-level `&&` term
+//     `github.event.workflow_run.conclusion == 'success'`; other triggers are named and their
+//     checks are not established, so the overall release gate is not established. Traversal is
+//     bounded; unresolved, ambiguous, dynamic, unread, untracked, unplaced and cyclic references
+//     are disclosed as not resolved. Evidence only:
+//     no B3 metric, finding, note or score moves, and #517's release-without-gate rule is unchanged.
 // The public default remains v17; callers must opt in explicitly. This declaration carries
 // no precision or recall claim, and no holdout or calibration has run.
 export const WITAN_RUBRIC_VERSION_V28 = 'witan-rubric-v28-prospective-2026-11-20';
