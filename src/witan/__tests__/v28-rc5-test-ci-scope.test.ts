@@ -251,6 +251,21 @@ describe('bounded Flutter source parsing', () => {
     } });
     expect(readV28A1Readings(dir, trackedFiles(dir)).runners.filter(({ kind }) => kind === 'flutter')).toEqual([]);
   });
+
+  it.each([
+    "void helper() { test('dead', () { expect(value, isTrue); }); }\nvoid main() {}\n",
+    "void main() { if (false) { test('dead', () { expect(value, isTrue); }); } }\n",
+    "void main() { test('real', () { void neverCalled() { expect(actual, isTrue); } }); }\n",
+    "void main() { test('real', () { final f = () => expect(actual, isTrue); }); }\n",
+  ])('does not credit unreachable Dart test registration or uncalled nested assertions: %s', (dartSource) => {
+    const source = V28_RC5_ITEM_A_FIXTURES.find(({ name }) => name === 'v28rc5a-flutter-one-package-real-test');
+    if (!source) throw new Error('missing Flutter fixture');
+    const dir = makeRepo({ name: 'synthetic-unreachable-dart', files: {
+      ...source.files,
+      'test/add_test.dart': dartSource,
+    } });
+    expect(readV28A1Readings(dir, trackedFiles(dir)).runners.filter(({ kind }) => kind === 'flutter')).toEqual([]);
+  });
 });
 
 describe('item B: a support conftest.py leaves both sides of the non-hollow test share', () => {
@@ -313,6 +328,42 @@ describe('item B: a support conftest.py leaves both sides of the non-hollow test
       expect(a1(name, WITAN_RUBRIC_VERSION_V28)).toEqual(a1(name, WITAN_RUBRIC_VERSION_V27));
     });
   }
+  it('keeps v27 treatment when a pytest CI run directly targets tests/conftest.py', () => {
+    const dir = makeRepo({
+      name: 'synthetic-direct-target-conftest',
+      files: {
+        'pytest.ini': '[pytest]\n',
+        'src/app/__init__.py': '',
+        'src/app/core.py': 'def add(a, b):\n    return a + b\n',
+        'tests/test_core.py': 'from app.core import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n',
+        'tests/conftest.py': 'def test_selected():\n    assert 1 == 1\n',
+        '.github/workflows/ci.yml': 'name: ci\non: [pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pytest tests/conftest.py\n',
+      },
+    });
+    const v27 = scoreRepoWithPublicCejel({
+      repoPath: dir,
+      rubricVersion: WITAN_RUBRIC_VERSION_V27,
+      productSlug: 'synthetic-direct-target-conftest',
+      productDisplayName: 'synthetic-direct-target-conftest',
+      generatedAt: '2026-12-20T00:00:00.000Z',
+      ingestPatterns: [],
+      autoDiscoverIngest: false,
+    }).criteria.find(({ id }) => id === 'A1');
+    const v28 = scoreRepoWithPublicCejel({
+      repoPath: dir,
+      rubricVersion: WITAN_RUBRIC_VERSION_V28,
+      productSlug: 'synthetic-direct-target-conftest',
+      productDisplayName: 'synthetic-direct-target-conftest',
+      generatedAt: '2026-12-20T00:00:00.000Z',
+      ingestPatterns: [],
+      autoDiscoverIngest: false,
+    }).criteria.find(({ id }) => id === 'A1');
+    const m27 = v27?.metrics?.find(({ name }) => name === 'non_hollow_test_share');
+    const m28 = v28?.metrics?.find(({ name }) => name === 'non_hollow_test_share');
+    expect(m28?.value).toBe(m27?.value);
+    expect(m28?.max).toBe(m27?.max);
+    expect(v28?.score).toBe(v27?.score);
+  });
 });
 
 describe('item C: connected workflows are reported, with no B3 score or metric credit', () => {

@@ -3499,70 +3499,195 @@ function v28DartAssertingTestLine(contents: string): number | undefined {
     }
     if (code[before] === '.') return undefined;
   }
-  const calls = (names: string) => [...code.matchAll(new RegExp(`(?<![\\w$.])(?:${names})\\s*\\(`, 'g'))];
-  const precededByStatement = (index: number): boolean => {
+  const precededByStatement = (index: number, minIndex: number): boolean => {
     let before = index - 1;
-    while (before >= 0 && /\s/.test(code[before] as string)) {
+    while (before >= minIndex && /\s/.test(code[before] as string)) {
       if (--budget.remaining < 0) return false;
       before -= 1;
     }
-    if (before < 0) return true;
+    if (before < minIndex) return true;
     const last = code[before] as string;
-    return '{};(,'.includes(last) || (last === '>' && code[before - 1] === '=');
+    return '{};(,'.includes(last) || (last === '>' && before - 1 >= minIndex && code[before - 1] === '=');
   };
-  const callArgs = (match: RegExpMatchArray) => {
-    const open = (match.index ?? 0) + match[0].length - 1;
+  const callArgsAt = (open: number) => {
     const close = v28ClosingBracket(code, open, budget);
     if (close === -1) return undefined;
     const args = v28TopLevelArguments(code, open + 1, close, budget);
     return budget.remaining < 0 ? undefined : { open, close, args };
   };
-  const skippedGroups: [number, number][] = [];
-  for (const group of calls('group')) {
-    const read = callArgs(group);
-    if (read === undefined) return undefined;
-    if (v28DartSkips(read.args)) skippedGroups.push([read.open, read.close]);
-  }
-  for (const declaration of calls('test|testWidgets')) {
-    const index = declaration.index ?? 0;
-    if (!precededByStatement(index)) continue;
-    let inSkippedGroup = false;
-    for (const [open, close] of skippedGroups) {
-      if (--budget.remaining < 0) return undefined;
-      if (index > open && index < close) { inSkippedGroup = true; break; }
-    }
-    if (inSkippedGroup) continue;
-    const read = callArgs(declaration);
-    if (read === undefined) continue;
-    const [description, callback, ...named] = read.args;
-    if (description === undefined || callback === undefined) continue;
-    const descriptionSource = contents.slice(description.at, description.at + description.text.length).trim();
-    if (description.text.trim() !== '' || !/^r?['"]/.test(descriptionSource)) continue;
-    if (named.some(({ text }) => !/^\s*[A-Za-z_]\w*\s*:/.test(text)) || v28DartSkips(named)) continue;
+  const callbackBodyRange = (callback: { at: number; text: string }): { start: number; end: number; isBlock: boolean } | undefined => {
     const literal = /^\s*\([^()]*\)\s*(?:async\s*)?(\{|=>)/.exec(callback.text);
-    if (!literal) continue;
-    let body: string;
+    if (!literal) return undefined;
     if (literal[1] === '{') {
       const open = callback.at + literal[0].length - 1;
       const close = v28ClosingBracket(code, open, budget);
-      if (close === -1 || code.slice(close + 1, callback.at + callback.text.length).trim() !== '') continue;
-      body = code.slice(open + 1, close);
-    } else {
-      body = callback.text.slice(literal[0].length);
+      if (close === -1 || code.slice(close + 1, callback.at + callback.text.length).trim() !== '') return undefined;
+      return { start: open + 1, end: close, isBlock: true };
     }
-    // The assertion check and expect search each scan the body; charge them too.
-    budget.remaining -= body.length * 2;
+    return { start: callback.at + literal[0].length, end: callback.at + callback.text.length, isBlock: false };
+  };
+  // Collect expect(...) subjects only at brace depth 0 of the test body (excluding nested blocks
+  // such as uncalled local functions `void neverCalled() { expect(...); }` and nested arrow
+  // functions `() => expect(...)`).
+  const directExpectSubjects = (start: number, end: number): string[] | undefined => {
+    const subjects: string[] = [];
+    let braceDepth = 0;
+    let inArrowExpr = false;
+    for (let cursor = start; cursor < end; cursor += 1) {
+      if (--budget.remaining < 0) return undefined;
+      const ch = code[cursor] as string;
+      if (ch === '{') {
+        braceDepth += 1;
+        continue;
+      }
+      if (ch === '}') {
+        if (braceDepth === 0) return undefined;
+        braceDepth -= 1;
+        continue;
+      }
+      if (braceDepth > 0) continue;
+      if (ch === ';') {
+        inArrowExpr = false;
+        continue;
+      }
+      if (ch === '=' && code[cursor + 1] === '>') {
+        inArrowExpr = true;
+        cursor += 1;
+        continue;
+      }
+      if (inArrowExpr) continue;
+      if (ch === 'e' && code.startsWith('expect', cursor)) {
+        const prev = cursor > start ? (code[cursor - 1] as string) : '';
+        if (/[\w$.]/.test(prev)) continue;
+        let next = cursor + 6;
+        while (next < end && /\s/.test(code[next] as string)) {
+          if (--budget.remaining < 0) return undefined;
+          next += 1;
+        }
+        if (next < end && code[next] === '(') {
+          const close = v28ClosingBracket(code, next, budget);
+          if (close === -1 || close >= end) continue;
+          const [subject] = v28TopLevelArguments(code, next + 1, close, budget);
+          if (budget.remaining < 0) return undefined;
+          if (subject !== undefined) subjects.push(subject.text.trim());
+          cursor = close;
+        }
+      }
+    }
+    return subjects;
+  };
+  // Walk only directly reachable registration blocks: top-level `main()` and unskipped `group()`
+  // calls at brace depth 0 within them. Declarations inside uncalled helpers or `if (...) { ... }`
+  // are never visited.
+  const MAX_GROUP_DEPTH = 64;
+  const scanBlock = (blockStart: number, blockEnd: number, depth: number): number | undefined => {
+    if (depth > MAX_GROUP_DEPTH || budget.remaining < 0) return undefined;
+    let braceDepth = 0;
+    for (let cursor = blockStart; cursor < blockEnd; cursor += 1) {
+      if (--budget.remaining < 0) return undefined;
+      const ch = code[cursor] as string;
+      if (ch === '{') {
+        braceDepth += 1;
+        continue;
+      }
+      if (ch === '}') {
+        if (braceDepth === 0) return undefined;
+        braceDepth -= 1;
+        continue;
+      }
+      if (braceDepth > 0) continue;
+      const isGroup = ch === 'g' && code.startsWith('group', cursor);
+      const isTestWidgets = ch === 't' && code.startsWith('testWidgets', cursor);
+      const isTest = !isTestWidgets && ch === 't' && code.startsWith('test', cursor);
+      if (!isGroup && !isTestWidgets && !isTest) continue;
+      const wordLen = isGroup ? 5 : isTestWidgets ? 11 : 4;
+      const prev = cursor > blockStart ? (code[cursor - 1] as string) : '';
+      if (/[\w$.]/.test(prev)) continue;
+      let open = cursor + wordLen;
+      while (open < blockEnd && /\s/.test(code[open] as string)) {
+        if (--budget.remaining < 0) return undefined;
+        open += 1;
+      }
+      if (open >= blockEnd || code[open] !== '(') continue;
+      if (!precededByStatement(cursor, blockStart)) continue;
+      const read = callArgsAt(open);
+      if (read === undefined || read.close >= blockEnd) return undefined;
+      // Charge a flat scan cost per call so thousands of stubs/groups still hit the file budget.
+      budget.remaining -= 800;
+      if (budget.remaining < 0) return undefined;
+      const [description, callback, ...named] = read.args;
+      if (isGroup) {
+        if (description !== undefined && callback !== undefined && !v28DartSkips(read.args)) {
+          const range = callbackBodyRange(callback);
+          if (range !== undefined) {
+            const found = scanBlock(range.start, range.end, depth + 1);
+            if (found !== undefined) return found;
+            if (budget.remaining < 0) return undefined;
+          }
+        }
+        cursor = read.close;
+        continue;
+      }
+      if (description !== undefined && callback !== undefined) {
+        const descriptionSource = contents.slice(description.at, description.at + description.text.length).trim();
+        if (
+          description.text.trim() === '' &&
+          /^r?['"]/.test(descriptionSource) &&
+          !named.some(({ text }) => !/^\s*[A-Za-z_]\w*\s*:/.test(text)) &&
+          !v28DartSkips(named)
+        ) {
+          const range = callbackBodyRange(callback);
+          if (range !== undefined) {
+            const body = code.slice(range.start, range.end);
+            budget.remaining -= body.length * 2;
+            if (budget.remaining < 0) return undefined;
+            if (readsAsAsserting(body, () => maskCommentsAndStrings(body))) {
+              const subjects = directExpectSubjects(range.start, range.end);
+              if (subjects === undefined) return undefined;
+              if (subjects.some(v28DartHasNonLiteralSubject)) return v28LineOfIndex(code, cursor);
+            }
+          }
+        }
+      }
+      cursor = read.close;
+    }
+    return undefined;
+  };
+  // Find top-level `main(...)` declarations at brace depth 0.
+  let topDepth = 0;
+  for (let cursor = 0; cursor < code.length; cursor += 1) {
+    if (--budget.remaining < 0) return undefined;
+    const ch = code[cursor] as string;
+    if (ch === '{') {
+      topDepth += 1;
+      continue;
+    }
+    if (ch === '}') {
+      if (topDepth > 0) topDepth -= 1;
+      continue;
+    }
+    if (topDepth > 0) continue;
+    if (ch !== 'm' || !code.startsWith('main', cursor)) continue;
+    const prev = cursor > 0 ? (code[cursor - 1] as string) : '';
+    if (/[\w$.]/.test(prev)) continue;
+    let open = cursor + 4;
+    while (open < code.length && /\s/.test(code[open] as string)) open += 1;
+    if (code[open] !== '(') continue;
+    const closeParen = v28ClosingBracket(code, open, budget);
+    if (closeParen === -1) return undefined;
+    let after = closeParen + 1;
+    while (after < code.length && /\s/.test(code[after] as string)) after += 1;
+    if (code.startsWith('async', after) && !/[\w$]/.test(code[after + 5] ?? '')) {
+      after += 5;
+      while (after < code.length && /\s/.test(code[after] as string)) after += 1;
+    }
+    if (code[after] !== '{') continue;
+    const closeBody = v28ClosingBracket(code, after, budget);
+    if (closeBody === -1) return undefined;
+    const found = scanBlock(after + 1, closeBody, 0);
+    if (found !== undefined) return found;
     if (budget.remaining < 0) return undefined;
-    if (!readsAsAsserting(body, () => maskCommentsAndStrings(body))) continue;
-    const subjects = [...body.matchAll(/(?<![\w$.])expect\s*\(/g)].flatMap((call) => {
-      const open = (call.index ?? 0) + call[0].length - 1;
-      const close = v28ClosingBracket(body, open, budget);
-      if (close === -1) return [];
-      const [subject] = v28TopLevelArguments(body, open + 1, close, budget);
-      return subject === undefined ? [] : [subject.text.trim()];
-    });
-    if (!subjects.some(v28DartHasNonLiteralSubject)) continue;
-    return v28LineOfIndex(code, index);
+    cursor = closeBody;
   }
   return undefined;
 }
@@ -17603,7 +17728,7 @@ interface RunWideSkipOptions {
 function v28IsEstablishedSupportConftest(file: string, settings: PytestCollectionSettings): boolean {
   if (!PYTEST_CONFTEST_PATTERN.test(file)) return false;
   const forFile = settings.forFile(file);
-  return forFile.pythonFiles === undefined && forFile.configAboveRoot !== true;
+  return forFile.pythonFiles === undefined && forFile.configAboveRoot !== true && forFile.directlyTargeted !== true;
 }
 
 /** A v27 A1 rule that was not applied, and why, as A1's note says it. */
@@ -17840,6 +17965,8 @@ interface PytestFileSettings {
   readonly hookNotLoaded: (hookPath: string, scope: string) => PytestReason | undefined;
   /** item C: a run that collects the file finds no configuration file in the repository, so may read one above its root. */
   readonly configAboveRoot?: boolean;
+  /** PR #789 review: a pytest run names this exact file as a direct target, overriding python_files discovery. */
+  readonly directlyTargeted?: boolean;
 }
 
 interface PytestCollectionSettings {
@@ -18382,6 +18509,7 @@ function readPytestCollectionSettings(repoPath: string, repoFiles: readonly stri
           return undefined;
         },
         ...(collecting.some((run) => run.configAboveRoot) ? { configAboveRoot: true } : {}),
+        ...(collecting.some((run) => run.directlyTargets?.(file)) ? { directlyTargeted: true } : {}),
       };
       cache.set(file, settings);
       return settings;
@@ -18407,6 +18535,8 @@ interface ResolvedPytestRun {
   readonly hookNotLoaded: (hookPath: string, scope: string, file: string) => PytestReason | undefined;
   /** item C: pytest's search for this run's configuration file finds none in the repository and goes above its root. */
   readonly configAboveRoot?: boolean;
+  /** PR #789 review: true when this run names `file` directly as an explicit target (overrides python_files). */
+  readonly directlyTargets?: (file: string) => boolean;
 }
 
 interface PytestRepositoryView {
@@ -18734,6 +18864,7 @@ function resolvePytestRun(invocation: PytestInvocation, repo: PytestRepositoryVi
   }
   return {
     collects: (file) => targets.some((target) => isAtOrBelow(file, target)) && !ignores.some((ignored) => isAtOrBelow(file, ignored)),
+    directlyTargets: (file) => targets.includes(file) && !ignores.some((ignored) => isAtOrBelow(file, ignored)),
     ...(pythonFiles === undefined ? {} : { pythonFiles }),
     ...(testNames === undefined ? {} : { testNames }),
     ...(disablesSkipping === undefined ? {} : { disablesSkipping }),
