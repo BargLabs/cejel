@@ -22,6 +22,42 @@ repository is not a standard, it is a rumor with a number attached — see this 
 README, "The public leaderboard: what we redact, what we exclude, and where we were wrong"
 section, which this changelog continues.
 
+## 2026-12-21 — rc.5 follow-up: direct pytest targets and bounded Flutter control flow
+
+The post-review rc.5 reader now treats a `conftest.py` explicitly selected by pytest as a test
+module, including a file and node selection, while retaining skip and collection-hook safeguards.
+In an additional synthetic repository with an asserting selected conftest and one other asserting
+test, v27 and the earlier v28 score the non-hollow share at 1/2 and A1 at 2.0; corrected v28
+scores the share at 2/2 and A1 at 2.3. A selected skipped test stays hollow. This is a prospective
+v28 correction; v27 and the public v17 default do not change.
+
+The Flutter reader also declines registration after an uncertain earlier exit, and assertions
+behind unsupported control flow, including an unbraced false conditional. These checks avoid
+crediting lexical assertions that cannot execute. The existing review lesson seeds remain on main.
+No holdout or calibration ran; these are synthetic regressions, not claims about real cases.
+
+The unchanged whole-rubric driver scored 1,429 synthetic and 32 behaviour fixtures under all
+12 selectable rubrics in four disjoint passes per checkout, with zero errors. The comparison
+uses current main `d57c3d3630913551a4f3aca55a5af1b76b802ecb`, v0.7.0
+`309dae8fb2297653ce009c6aaf0bbce8d5602802`, and the follow-up working tree, with the same
+fixture inputs. Against each baseline, v17–v27 have 15,708 matching synthetic hashes
+(1,428 fixtures × 11 versions) and 352 matching behaviour hashes, with zero differences. One
+symlink-dependent fixture is excluded from cross-checkout comparisons. Compared with current
+main, v28 has identical report hashes for all 1,428 comparable synthetic and all 32 behaviour
+fixtures: no score, status, composite, finding or evidence changes on that inventory. The direct
+pytest-target and Flutter-control-flow examples above are additional synthetic regressions outside
+that inventory. No behaviour fingerprint pin or published score moved.
+
+The measured working-tree SHA-256 values for `src/witan/repo-signals.ts`,
+`src/witan/rubric-version.ts`, `src/witan/scoring.ts`, the rc.5 fixture file, and the A5 fixture
+file were respectively `0a9ce7eb0e1bf3d68a7bf491f3f9b3e388fc58d82c33023c523b890592560012`,
+`b80f578a366581947c61facd38e6d313bd504b96b27f366a27f2968cee2b4b33`,
+`839f5da66dd1d2bb89fbe8745dfe5052969389e0d68cf52d44a49ca6d73a181c`,
+`beead52feb4417701c168beba6ca0f7d91fc5f13300d23c241c47552879369bc`, and
+`658353e7e96351e9637caafea113e5688d6eba53a6929a928679f0644116946a`. The driver records the
+base commit because the correction was uncommitted during measurement; these hashes identify the
+files measured.
+
 ## 2026-12-20 (rc.5) — prospective v28 only: Flutter credit needs a real test, a support conftest.py leaves the non-hollow share, B3 reports connected workflows; v17-v27 unchanged; v28 can rise above v27 by the support-file item; no published score moved
 
 **Status.** Prospective, v28 only (goal_cejel_v28_rc5_test_ci_scope_2026-12-19; the operator
