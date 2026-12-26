@@ -18,6 +18,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Release certificate: section 1 is now headed "1. Gate check"**, without the old product name
+  "(Darz)" (#794). Only the heading text changed: the section's anchor, its rows and the release
+  record are the same. A certificate rendered by 0.7.0 keeps the old heading, so rendering a
+  0.7.0 record with a later version gives different certificate bytes, as `--record` already warns.
 - **Prospective rubric v28 only: test scaffolding and connected CI workflows (rc.5).** A Flutter
   `flutter_test` dependency alone no longer counts as test-runner configuration: v28 credits at
   most one Flutter runner per repository, and only where the manifest's own package holds a
