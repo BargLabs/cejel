@@ -689,7 +689,7 @@ Support: [GitHub issues](https://github.com/BargLabs/cejel/issues). Privacy poli
 The same package ships a second bin, `cejel-mcp` — a thin MCP (Model Context Protocol)
 server over stdio, so any MCP client (Claude Code, Cowork, Cursor, Codex) can request a
 trust certificate as a tool call. It wraps the exact same scan the CLI runs — same scores,
-same verdict — and is listed on Smithery via the repo's `smithery.yaml`.
+same verdict.
 
 Add it to an MCP client config:
 
@@ -715,26 +715,6 @@ The server exposes one tool and two resources:
 
 Like the CLI, scoring over MCP is fully offline: no network calls, no telemetry, no signup,
 and the server writes no files.
-
-## Install via Smithery
-
-Cejel is listed on the [Smithery](https://smithery.ai/) MCP registry via the repo's
-`smithery.yaml`. Discovery needs no account:
-
-```bash
-npx -y @smithery/cli@latest mcp search cejel
-```
-
-Connecting through Smithery's own CLI is a separate step and **requires a Smithery account**:
-`smithery mcp add` prompts to `smithery login` before it will create a connection, for every
-caller, not just first-time ones.
-
-```bash
-npx -y @smithery/cli@latest mcp add cejel
-```
-
-If you'd rather not create a Smithery account, the generic MCP client config above needs no
-login and no third-party CLI at all — it talks to the same `cejel-mcp` bin directly.
 
 ## Install on OpenClaw
 
