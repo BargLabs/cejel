@@ -16,6 +16,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.1] — 2026-12-26
+
 ### Changed
 
 - **Release certificate: section 1 is now headed "1. Gate check"**, without the old product name

@@ -13,12 +13,12 @@ Cejel is published in the GitLab CI/CD Catalog as
 
 ```yaml
 include:
-  - component: gitlab.com/barglabs/cejel/cejel@0.7.0
+  - component: gitlab.com/barglabs/cejel/cejel@0.7.1
 ```
 
 | Input | Default | Meaning |
 | --- | --- | --- |
-| `version` | `0.7.0` | The `@cejel/cejel` version `npx` runs. Keep it equal to the component version. |
+| `version` | `0.7.1` | The `@cejel/cejel` version `npx` runs. Keep it equal to the component version. |
 | `min_score` | empty | Same as `CEJEL_MIN_SCORE` below. |
 | `stage` | `test` | The stage the `cejel` job runs in. |
 | `git_depth` | `"0"` | Same as `GIT_DEPTH` below. |
@@ -33,7 +33,7 @@ to a release tag, never a branch:
 
 ```yaml
 include:
-  - remote: 'https://raw.githubusercontent.com/BargLabs/cejel/v0.7.0/ci/gitlab/cejel.gitlab-ci.yml'
+  - remote: 'https://raw.githubusercontent.com/BargLabs/cejel/v0.7.1/ci/gitlab/cejel.gitlab-ci.yml'
 ```
 
 The job is named `cejel`, runs in the `test` stage on `node:22`, and:
@@ -200,7 +200,7 @@ page documents:
 spec:
   inputs:
     version:
-      default: '0.7.0'
+      default: '0.7.1'
 ```
 
 Its pipeline runs the component on itself and publishes a release for each semantic-version tag
