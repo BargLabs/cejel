@@ -259,6 +259,11 @@ describe('the whole certificate', () => {
     expect(visibleText(html.replace(rating, ''))).not.toMatch(/\b(?:verified|proven|certified)\b/i);
   });
 
+  it('heads the gate section "1. Gate check", with no product name (#794)', () => {
+    const heading = /<h2[^>]*>([\s\S]*?)<\/h2>/.exec(section(certify(), 'release-gate'));
+    expect(heading?.[1]).toBe('1. Gate check');
+  });
+
   it('the same record and report give identical bytes', () => {
     const make = () => certify({ range: readRange([12, 13]), claims: [claimRecordBytes({ pullRequest: 12 })], report: input(scanned) });
     expect(make()).toBe(make());
