@@ -766,7 +766,7 @@ export function renderReleaseCertificate(record: ReleaseRecord, options: Release
   <main class="certificate">
     ${renderFirstPage(record, page)}
     ${renderHeader(record, sha256)}
-    ${card('release-gate', '1. Gate check (Darz)', 'Every row of the gate record, unchanged, with its reasons.', `<div class="criteria-list">${record.gate.rows.map(renderGateRow).join('\n')}</div>`)}
+    ${card('release-gate', '1. Gate check', 'Every row of the gate record, unchanged, with its reasons.', `<div class="criteria-list">${record.gate.rows.map(renderGateRow).join('\n')}</div>`)}
     ${card('release-claim', '2. Claim check (Dunstan)', 'One entry for each merged pull request in the range, and for each claim record whose place in the release is not known.', claimInner)}
     ${renderContext(record)}
     ${renderLessons(record)}
