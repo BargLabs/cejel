@@ -499,14 +499,16 @@ describe('runWitanFreeCli (zero-config end-to-end)', () => {
     // Re-pinned for 0.6.12: only the version bump reaches this fixture. Setting toolVersion back to
     // "0.6.11" in place reproduces the 0.6.11 pin (75b4aad3...) byte for byte.
     // Re-pinned for 0.7.0: only the version bump reaches this fixture. Setting toolVersion back to
-    // "0.6.12" in place reproduces the 0.6.12 pin (9cbc5b48...) byte for byte, asserted below.
+    // "0.6.12" in place reproduces the 0.6.12 pin (9cbc5b48...) byte for byte.
+    // Re-pinned for 0.7.1: only the version bump reaches this fixture. Setting toolVersion back to
+    // "0.7.0" in place reproduces the 0.7.0 pin (ff373e1e...) byte for byte, asserted below.
     // A release candidate (X.Y.Z-rc.N) is tagged from a release branch whose one commit must be
     // exactly scripts/bump-release-version.mjs's output on main (docs/release-process.md,
     // "Prerelease"), so it cannot re-pin this test. Its report must instead equal the pinned final
     // release's report byte for byte once toolVersion is set back to PINNED_TOOL_VERSION in place:
     // the version bump is the only change a release candidate can carry. A final release re-pins
     // as before and moves PINNED_TOOL_VERSION with the pin.
-    const PINNED_TOOL_VERSION = '0.7.0';
+    const PINNED_TOOL_VERSION = '0.7.1';
     const releaseCandidate = /^\d+\.\d+\.\d+-rc\.[1-9]\d*$/.test(
       String((firstReport as { toolVersion?: string }).toolVersion),
     );
@@ -519,14 +521,14 @@ describe('runWitanFreeCli (zero-config end-to-end)', () => {
     // (ea0315a8...) byte for byte, and every older restoration starts from that report. Since 0.6.12
     // that restoration also sets toolVersion back to "0.6.11", the version ea0315a8 was pinned at.
     expect(createHash('sha256').update(pinnedReportJson).digest('hex')).toBe(
-      'ff373e1e743424c08d7f41f886ffe969f8f0603d62cc1c3b0c7a2c05ed1d67d6',
+      '5e9fc3ae0718b6678c2f74293abe2d0e92f3872c1ebc50d656fa48e394cb65a7',
     );
     expect(
       createHash('sha256')
-        .update(JSON.stringify({ ...pinnedReport, toolVersion: '0.6.12' }, null, 2))
+        .update(JSON.stringify({ ...pinnedReport, toolVersion: '0.7.0' }, null, 2))
         .digest('hex'),
-      'the 0.6.12 report bytes must be recoverable by resetting exactly the toolVersion field',
-    ).toBe('9cbc5b48493bfa3e944c8584f020c7a83514defba48cf0ede87c12a690cb5920');
+      'the 0.7.0 report bytes must be recoverable by resetting exactly the toolVersion field',
+    ).toBe('ff373e1e743424c08d7f41f886ffe969f8f0603d62cc1c3b0c7a2c05ed1d67d6');
     expect((firstReport as { rubricBehaviourFingerprint?: string }).rubricBehaviourFingerprint).toBe(
       'sha256:1017cbaa7a77b4cdf50177bd20536480d874e191b46a1fe65cd7aaedc794a375',
     );
