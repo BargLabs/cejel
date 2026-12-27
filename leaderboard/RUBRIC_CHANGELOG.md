@@ -38,12 +38,12 @@ No holdout or calibration ran; these are synthetic regressions, not claims about
 
 The unchanged whole-rubric driver scored 1,429 synthetic and 32 behaviour fixtures under all
 12 selectable rubrics in four disjoint passes per checkout, with zero errors. The comparison
-uses current main `d57c3d3630913551a4f3aca55a5af1b76b802ecb`, v0.7.0
+uses the then-current main `d57c3d3630913551a4f3aca55a5af1b76b802ecb`, v0.7.0
 `309dae8fb2297653ce009c6aaf0bbce8d5602802`, and the follow-up working tree, with the same
 fixture inputs. Against each baseline, v17–v27 have 15,708 matching synthetic hashes
 (1,428 fixtures × 11 versions) and 352 matching behaviour hashes, with zero differences. One
-symlink-dependent fixture is excluded from cross-checkout comparisons. Compared with current
-main, v28 has identical report hashes for all 1,428 comparable synthetic and all 32 behaviour
+symlink-dependent fixture is excluded from cross-checkout comparisons. Compared with that
+then-current main, v28 has identical report hashes for all 1,428 comparable synthetic and all 32 behaviour
 fixtures: no score, status, composite, finding or evidence changes on that inventory. The direct
 pytest-target and Flutter-control-flow examples above are additional synthetic regressions outside
 that inventory. No behaviour fingerprint pin or published score moved.

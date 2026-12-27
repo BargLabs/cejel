@@ -16,6 +16,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **Prospective rubric v28 only:** A directly selected pytest `conftest.py` is treated as a test
+  module, subject to skip and hook safeguards. Flutter test registration and assertion credit
+  also declines unsupported control flow that could prevent execution. These changes are not
+  included in 0.7.1; see `leaderboard/RUBRIC_CHANGELOG.md`, 2026-12-21.
+
 ## [0.7.1] — 2026-12-26
 
 ### Changed
@@ -32,12 +39,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   manifest and the test are cited. A `conftest.py` that pytest's collection settings show cannot
   be collected as a test module (and is not directly named as a pytest file target) now leaves
   both sides of the non-hollow test share instead of counting as a hollow test; it is cited as
-  support. A directly selected conftest is treated as a test module, subject to skip and hook
-  safeguards. B3 now reports how GitHub Actions workflows connect (`workflow_run` references and
+  support. B3 now reports how GitHub Actions workflows connect (`workflow_run` references and
   local reusable-workflow calls), and whether a recognized publishing job requires the upstream
   run's success, as evidence only: no B3 score or metric changes, and a reference to a completed
-  workflow is not treated as a passed check. The support-file and direct-target changes can raise
-  A1 above v27; the
+  workflow is not treated as a passed check. The support-file change can raise A1 above v27; the
   Flutter change only removes credit. Other rubrics and the v17 default are unchanged. No holdout
   or calibration ran; see `leaderboard/RUBRIC_CHANGELOG.md`, 2026-12-20 (rc.5).
 - **Prospective rubric v28 only: A5 evidence-gated claim reconciliation.** Headings, status
