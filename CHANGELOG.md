@@ -16,6 +16,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **Prospective rubric v28 only:** A directly selected pytest `conftest.py` is treated as a test
+  module, subject to skip and hook safeguards. Flutter test registration and assertion credit
+  also declines unsupported control flow that could prevent execution. These changes are not
+  included in 0.7.1; see `leaderboard/RUBRIC_CHANGELOG.md`, 2026-12-21.
+
 ## [0.7.1] — 2026-12-26
 
 ### Changed

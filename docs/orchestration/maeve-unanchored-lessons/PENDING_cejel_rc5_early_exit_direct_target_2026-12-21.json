@@ -1,0 +1,20 @@
+[
+  {
+    "statement": "A top-level assertion or test declaration can still be unreachable after an earlier exit or behind an unbraced condition. When a static reader cannot prove that control flow reaches it, abstain instead of treating lexical depth as execution evidence.",
+    "scope": ["dev-task", "review"],
+    "tags": ["cejel", "test-discovery", "control-flow", "false-assurance"],
+    "anchors": [],
+    "movesWhen": {"kind": "anchorless-by-nature", "reason": "A general static-analysis practice for early exits and conditional execution."},
+    "stagingVersion": 2,
+    "lastSeenAt": "2026-12-21T00:00:00.000Z"
+  },
+  {
+    "statement": "When a pytest command explicitly selects a conftest file, do not merely avoid calling it support: treat it as a test module while preserving skip and collection-hook safeguards. File and node selection both bypass filename discovery patterns.",
+    "scope": ["dev-task", "review"],
+    "tags": ["cejel", "pytest", "test-discovery", "evidence-discipline"],
+    "anchors": [],
+    "movesWhen": {"kind": "anchorless-by-nature", "reason": "A general test-collection practice for directly selected modules."},
+    "stagingVersion": 2,
+    "lastSeenAt": "2026-12-21T00:00:00.000Z"
+  }
+]
