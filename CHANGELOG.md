@@ -18,6 +18,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Release certificate: the standards mapping uses SLSA's own names.** Two rows named a
+  requirement in words of our own. They are now "Two-party review (final revision approved)" and
+  "Two-party review (trusted robot contributions)", the names of those parts on SLSA v1.2's Source
+  Track requirements page. The mapping also says that a gate check is one reading at one time, while
+  SLSA asks for continuous enforcement. Which check maps to which requirement is unchanged, and the
+  release record is the same. Rendering an older record with this version gives different
+  certificate bytes, as `--record` already warns.
 - **Prospective rubric v28 only:** A directly selected pytest `conftest.py` is treated as a test
   module, subject to skip and hook safeguards. Flutter test registration and assertion credit
   also declines unsupported control flow that could prevent execution. These changes are not
