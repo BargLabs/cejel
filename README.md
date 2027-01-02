@@ -10,6 +10,10 @@
 pinned to one commit. Whoever receives it, a customer, a buyer or an acquirer, can run the same
 Cejel version on the same commit themselves, offline, and get the same result. No LLM, no signup.
 
+One exception, across a new year: the default rubric, v17, reads the year from the clock for part of
+one criterion (B4, audit trail). A commit scanned after New Year can score lower on B4 than it did
+before. Compare scans made in the same calendar year ([#801](https://github.com/BargLabs/cejel/issues/801)).
+
 [Explore a sample certificate in the Cejel Hugging Face Space](https://huggingface.co/spaces/BargLabs/cejel).
 
 Add it to a workflow; the result is posted to the job summary:
