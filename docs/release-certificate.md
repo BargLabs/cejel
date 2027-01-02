@@ -231,26 +231,27 @@ gate check whose row failed or could not be checked gives no evidence. The sourc
 | Gate check | Source Track requirement it gives evidence toward |
 |---|---|
 | `gate_files_owned` | Continuous technical controls |
-| `human_review_required` | Continuous technical controls; Two-party review; Final revision reviewed, including changes made during review |
+| `human_review_required` | Continuous technical controls; Two-party review; Two-party review (final revision approved) |
 | `writer_not_approver` | Continuous technical controls; Two-party review |
 | `agents_cannot_bypass` | Continuous technical controls |
 | `required_checks_fail_closed` | Continuous technical controls |
-| `agent_merges_touching_gates` | Two-party review; Trusted robot exceptions |
+| `agent_merges_touching_gates` | Two-party review; Two-party review (trusted robot contributions) |
 | `lessons_hold` | none mapped |
 <!-- release-standards-mapping:end -->
 
 What the gate check reads for each requirement:
 
 - **Continuous technical controls:** the rulesets and branch protection in force, and whether the
-  control holds against coding agents. The organization defines and documents the control; the row
-  is evidence for it.
-- **Two-party review:** whether a person other than the writer must approve a change. SLSA counts
-  trusted persons, who are people; a change written by a coding agent and approved by one person has
-  one.
-- **Final revision reviewed, including changes made during review:** whether stale approvals are
-  dismissed and whether the last push must be approved by someone else.
-- **Trusted robot exceptions:** agent merges that touched gate files, leaving out dependency bots
-  unless they are declared; a declared exception is the organization's decision.
+  control holds against coding agents. It is one reading, at one time; SLSA asks the organization to
+  show that the control is enforced continuously, and to document it.
+- **Two-party review:** whether a person other than the writer must approve a change. SLSA asks
+  for two trusted persons, who are people the organization has authorized; a change written by a
+  coding agent and approved by one person has one at most.
+- **Two-party review (final revision approved):** whether stale approvals are dismissed and whether the last push must be approved by someone else.
+- **Two-party review (trusted robot contributions):** agent merges that touched gate files, leaving
+  out dependency bots unless they are declared; an exception for a trusted robot is the
+  organization's decision. The gate check does not read what SLSA asks of such a robot: that no one
+  person can influence its identity or its code.
 
 ## Files
 
