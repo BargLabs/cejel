@@ -16,6 +16,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.2] — 2027-01-02
+
 ### Changed
 
 - **Release certificate: the standards mapping uses SLSA's own names.** Two rows named a
@@ -27,8 +29,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   certificate bytes, as `--record` already warns.
 - **Prospective rubric v28 only:** A directly selected pytest `conftest.py` is treated as a test
   module, subject to skip and hook safeguards. Flutter test registration and assertion credit
-  also declines unsupported control flow that could prevent execution. These changes are not
-  included in 0.7.1; see `leaderboard/RUBRIC_CHANGELOG.md`, 2026-12-21.
+  also declines unsupported control flow that could prevent execution. v17 stays the
+  default. See `leaderboard/RUBRIC_CHANGELOG.md`, 2026-12-21.
 
 ## [0.7.1] — 2026-12-26
 
